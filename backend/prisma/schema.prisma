@@ -9,4 +9,117 @@ datasource db {
   provider = "postgresql"
 }
 
-// Add the assignment models in Phase 1.
+enum Role {
+  STUDENT
+  ADMIN
+}
+
+enum InvitationStatus {
+  PENDING
+  ACCEPTED
+  DECLINED
+  CANCELLED
+}
+
+enum Audience {
+  ALL
+  GROUPS
+}
+
+model User {
+  id           String   @id @default(uuid()) @db.Uuid
+  name         String   @db.VarChar(100)
+  email        String   @unique @db.VarChar(254)
+  passwordHash String
+  role         Role     @default(STUDENT)
+  createdAt    DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt    DateTime @updatedAt @db.Timestamptz(3)
+
+  createdGroup  StudyGroup?
+  membership    Membership?
+  invitations   Invitation[]
+  assignments   Assignment[]
+  confirmations Confirmation[]
+}
+
+model StudyGroup {
+  id        String   @id @default(uuid()) @db.Uuid
+  name      String   @db.VarChar(100)
+  creatorId String   @unique @db.Uuid
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+
+  creator     User              @relation(fields: [creatorId], references: [id], onDelete: Restrict)
+  memberships Membership[]
+  invitations Invitation[]
+  targets     AssignmentGroup[]
+}
+
+model Membership {
+  // One classroom. A student can occupy only one roster at a time.
+  studentId String   @id @db.Uuid
+  groupId   String   @db.Uuid
+  joinedAt  DateTime @default(now()) @db.Timestamptz(3)
+
+  student User       @relation(fields: [studentId], references: [id], onDelete: Restrict)
+  group   StudyGroup @relation(fields: [groupId], references: [id], onDelete: Cascade)
+
+  @@index([groupId])
+}
+
+model Invitation {
+  id        String           @id @default(uuid()) @db.Uuid
+  groupId   String           @db.Uuid
+  studentId String           @db.Uuid
+  status    InvitationStatus @default(PENDING)
+  createdAt DateTime         @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime         @updatedAt @db.Timestamptz(3)
+
+  group   StudyGroup @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  student User       @relation(fields: [studentId], references: [id], onDelete: Cascade)
+
+  // Reuse the row if the owner invites the same student again.
+  @@unique([groupId, studentId])
+  @@index([studentId, status])
+}
+
+model Assignment {
+  id          String   @id @default(uuid()) @db.Uuid
+  professorId String   @db.Uuid
+  title       String   @db.VarChar(160)
+  description String
+  dueAt       DateTime @db.Timestamptz(3)
+  oneDriveUrl String
+  audience    Audience
+  createdAt   DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt   DateTime @updatedAt @db.Timestamptz(3)
+
+  professor     User              @relation(fields: [professorId], references: [id], onDelete: Restrict)
+  targets       AssignmentGroup[]
+  confirmations Confirmation[]
+
+  @@index([professorId, dueAt])
+  @@index([audience, dueAt])
+}
+
+model AssignmentGroup {
+  assignmentId String @db.Uuid
+  groupId      String @db.Uuid
+
+  assignment Assignment @relation(fields: [assignmentId], references: [id], onDelete: Cascade)
+  group      StudyGroup @relation(fields: [groupId], references: [id], onDelete: Restrict)
+
+  @@id([assignmentId, groupId])
+  @@index([groupId])
+}
+
+model Confirmation {
+  assignmentId String   @db.Uuid
+  studentId    String   @db.Uuid
+  confirmedAt  DateTime @default(now()) @db.Timestamptz(3)
+
+  assignment Assignment @relation(fields: [assignmentId], references: [id], onDelete: Cascade)
+  student    User       @relation(fields: [studentId], references: [id], onDelete: Restrict)
+
+  @@id([assignmentId, studentId])
+  @@index([studentId])
+}
