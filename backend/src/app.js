@@ -5,6 +5,7 @@ import cookieParser from "cookie-parser";
 import { prisma } from "./config/prisma.js";
 
 import authRoutes from "./modules/auth/auth.routes.js";
+import groupRoutes from "./modules/groups/group.routes.js";
 
 import {
   checkOrigin,
@@ -28,6 +29,8 @@ app.use(cookieParser());
 app.use("/api", checkOrigin);
 
 app.use("/api/auth", authRoutes);
+
+app.use("/api", groupRoutes);
 
 app.get("/api/health", async (req, res) => {
   res.set("Cache-Control", "no-store");
