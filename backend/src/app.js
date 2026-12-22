@@ -6,6 +6,7 @@ import { prisma } from "./config/prisma.js";
 
 import authRoutes from "./modules/auth/auth.routes.js";
 import groupRoutes from "./modules/groups/group.routes.js";
+import assignmentRoutes from "./modules/assignments/assignment.routes.js";
 
 import {
   checkOrigin,
@@ -31,6 +32,8 @@ app.use("/api", checkOrigin);
 app.use("/api/auth", authRoutes);
 
 app.use("/api", groupRoutes);
+
+app.use("/api", assignmentRoutes);
 
 app.get("/api/health", async (req, res) => {
   res.set("Cache-Control", "no-store");

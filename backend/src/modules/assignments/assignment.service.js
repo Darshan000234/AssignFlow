@@ -1,0 +1,210 @@
+import { prisma } from "../../config/prisma.js";
+
+import { AppError } from "../../utils/AppError.js";
+
+const professor = {
+  select: {
+    name: true,
+  },
+};
+
+const adminDetails = {
+  professor,
+
+  targets: {
+    select: {
+      group: {
+        select: {
+          id: true,
+          name: true,
+        },
+      },
+    },
+  },
+};
+
+const missing = () =>
+  new AppError(
+    404,
+    "ASSIGNMENT_NOT_FOUND",
+    "Assignment not found"
+  );
+
+// Reused by assignment retrieval and, later,
+// submission confirmation authorization.
+export function studentVisibility(studentId) {
+  return {
+    OR: [
+      {
+        audience: "ALL",
+      },
+
+      {
+        audience: "GROUPS",
+
+        targets: {
+          some: {
+            group: {
+              memberships: {
+                some: {
+                  studentId,
+                },
+              },
+            },
+          },
+        },
+      },
+    ],
+  };
+}
+
+function scope(user) {
+  if (user.role === "ADMIN") {
+    return {
+      where: {
+        professorId: user.id,
+      },
+
+      include: adminDetails,
+    };
+  }
+
+  if (user.role === "STUDENT") {
+    return {
+      where: studentVisibility(user.id),
+
+      include: {
+        professor,
+      },
+    };
+  }
+
+  throw new AppError(
+    403,
+    "FORBIDDEN",
+    "Permission denied"
+  );
+}
+
+export function listGroups() {
+  return prisma.studyGroup.findMany({
+    select: {
+      id: true,
+      name: true,
+
+      _count: {
+        select: {
+          memberships: true,
+        },
+      },
+    },
+
+    orderBy: [
+      {
+        name: "asc",
+      },
+      {
+        id: "asc",
+      },
+    ],
+  });
+}
+
+export async function createAssignment(
+  professorId,
+  input
+) {
+  const { groupIds, ...fields } = input;
+
+  try {
+    return await prisma.assignment.create({
+      data: {
+        ...fields,
+
+        professorId,
+
+        // Nested writes keep assignment creation and
+        // group targeting in one transaction.
+        targets: {
+          create: groupIds.map((groupId) => ({
+            groupId,
+          })),
+        },
+      },
+
+      include: adminDetails,
+    });
+
+  } catch (error) {
+    if (error.code === "P2003") {
+      throw new AppError(
+        400,
+        "INVALID_GROUP",
+        "One or more groups do not exist"
+      );
+    }
+
+    throw error;
+  }
+}
+
+export function listAssignments(user) {
+  return prisma.assignment.findMany({
+    ...scope(user),
+
+    orderBy: [
+      {
+        dueAt: "asc",
+      },
+      {
+        id: "asc",
+      },
+    ],
+  });
+}
+
+export async function getAssignment(user, id) {
+  const { where, include } = scope(user);
+
+  const assignment =
+    await prisma.assignment.findFirst({
+      where: {
+        id,
+        ...where,
+      },
+
+      include,
+    });
+
+  if (!assignment) {
+    throw missing();
+  }
+
+  return assignment;
+}
+
+export async function editAssignment(
+  professorId,
+  id,
+  changes
+) {
+  try {
+    return await prisma.assignment.update({
+      where: {
+        id,
+        professorId,
+      },
+
+      data: changes,
+
+      include: adminDetails,
+    });
+
+  } catch (error) {
+    if (error.code === "P2025") {
+      throw missing();
+    }
+
+    throw error;
+  }
+}
