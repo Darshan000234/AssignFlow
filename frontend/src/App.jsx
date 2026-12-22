@@ -1,9 +1,4 @@
-import {
-  createContext,
-  useContext,
-  useEffect,
-  useState,
-} from "react";
+import { createContext, useContext, useEffect, useState } from "react";
 
 import {
   Link,
@@ -18,11 +13,7 @@ import { LogOut } from "lucide-react";
 
 import { api } from "./api/client";
 
-import {
-  Brand,
-  message,
-  useAction,
-} from "./ui";
+import { Brand, message, useAction } from "./ui";
 
 import { Student, Group } from "./Student";
 import { Admin, Report } from "./Admin";
@@ -39,9 +30,7 @@ function SignIn({ register = false }) {
   function submit(e) {
     e.preventDefault();
 
-    const data = Object.fromEntries(
-      new FormData(e.currentTarget)
-    );
+    const data = Object.fromEntries(new FormData(e.currentTarget));
 
     run(async () => {
       if (register) {
@@ -69,16 +58,11 @@ function SignIn({ register = false }) {
           in sync.
         </h1>
 
-        <p>
-          Share assignments, form groups and track
-          every confirmation.
-        </p>
+        <p>Share assignments, form groups and track every confirmation.</p>
       </aside>
 
       <form onSubmit={submit}>
-        <h1>
-          {register ? "Join your class" : "Welcome back"}
-        </h1>
+        <h1>{register ? "Join your class" : "Welcome back"}</h1>
 
         <p>
           {register
@@ -86,75 +70,47 @@ function SignIn({ register = false }) {
             : "Sign in as a student or professor."}
         </p>
 
-        {!register &&
-          location.search === "?created=1" && (
-            <p role="status">
-              Account created. Please sign in.
-            </p>
-          )}
+        {!register && location.search === "?created=1" && (
+          <p role="status">Account created. Please sign in.</p>
+        )}
 
         {notice && <p role="status">{notice}</p>}
 
         {register && (
           <label>
             Full name
-
-            <input
-              required
-              name="name"
-              minLength={2}
-              maxLength={100}
-            />
+            <input required name="name" minLength={2} maxLength={100} />
           </label>
         )}
 
         <label>
           Email
-
-          <input
-            required
-            type="email"
-            name="email"
-            autoComplete="email"
-          />
+          <input required type="email" name="email" autoComplete="email" />
         </label>
 
         <label>
           Password
-
           <input
             required
             name="password"
             type="password"
             minLength={12}
-            autoComplete={
-              register
-                ? "new-password"
-                : "current-password"
-            }
+            autoComplete={register ? "new-password" : "current-password"}
           />
         </label>
 
         {register && (
-          <small>
-            At least 12 characters, up to 72 UTF-8 bytes.
-          </small>
+          <small>At least 12 characters, up to 72 UTF-8 bytes.</small>
         )}
 
         {error && <p role="alert">{error}</p>}
 
         <button disabled={busy}>
-          {busy
-            ? "Please wait…"
-            : register
-              ? "Create account"
-              : "Sign in"}
+          {busy ? "Please wait…" : register ? "Create account" : "Sign in"}
         </button>
 
         <Link to={register ? "/login" : "/register"}>
-          {register
-            ? "Back to sign in"
-            : "Create a student account"}
+          {register ? "Back to sign in" : "Create a student account"}
         </Link>
       </form>
     </main>
@@ -181,17 +137,11 @@ function Workspace() {
               Assignments
             </NavLink>
 
-            {!admin && (
-              <NavLink to="/student/group">
-                My group
-              </NavLink>
-            )}
+            {!admin && <NavLink to="/student/group">My group</NavLink>}
           </nav>
 
           <div className="actions">
-            <span className="hidden sm:block">
-              {user.name}
-            </span>
+            <span className="hidden sm:block">{user.name}</span>
 
             <button
               className="light"
@@ -216,34 +166,19 @@ function Workspace() {
         <Routes>
           {admin ? (
             <>
-              <Route
-                path="/admin"
-                element={<Admin />}
-              />
+              <Route path="/admin" element={<Admin />} />
 
-              <Route
-                path="/admin/assignments/:id"
-                element={<Report />}
-              />
+              <Route path="/admin/assignments/:id" element={<Report />} />
             </>
           ) : (
             <>
-              <Route
-                path="/student"
-                element={<Student />}
-              />
+              <Route path="/student" element={<Student />} />
 
-              <Route
-                path="/student/group"
-                element={<Group />}
-              />
+              <Route path="/student/group" element={<Group />} />
             </>
           )}
 
-          <Route
-            path="*"
-            element={<Navigate replace to={home} />}
-          />
+          <Route path="*" element={<Navigate replace to={home} />} />
         </Routes>
       </main>
     </>
@@ -259,35 +194,32 @@ export default function App() {
     const controller = new AbortController();
 
     const interceptor = api.interceptors.response.use(
-      response => response,
+      (response) => response,
 
-      e => {
+      (e) => {
         if (
           e.response?.status === 401 &&
-          !["/auth/login", "/auth/me"].includes(
-            e.config?.url
-          )
+          !["/auth/login", "/auth/me"].includes(e.config?.url)
         ) {
-          setNotice(
-            "Session expired. Please sign in again."
-          );
+          setNotice("Session expired. Please sign in again.");
 
           setUser(null);
         }
 
         return Promise.reject(e);
-      }
+      },
     );
 
-    api.get("/auth/me", {
-      signal: controller.signal,
-    })
-      .then(response => {
+    api
+      .get("/auth/me", {
+        signal: controller.signal,
+      })
+      .then((response) => {
         if (!controller.signal.aborted) {
           setUser(response.data.user);
         }
       })
-      .catch(e => {
+      .catch((e) => {
         if (controller.signal.aborted) return;
 
         if (e.response?.status === 401) {
@@ -313,15 +245,37 @@ export default function App() {
       <section>
         <p role="alert">{failure}</p>
 
-        <button onClick={() => location.reload()}>
-          Retry
-        </button>
+        <button onClick={() => location.reload()}>Retry</button>
       </section>
     );
   }
 
   if (user === undefined) {
-    return <p role="status">Restoring session…</p>;
+    return (
+      <main className="min-h-dvh flex items-center justify-center bg-slate-50 px-6">
+        <div
+          className="flex flex-col items-center text-center gap-4"
+          role="status"
+          aria-live="polite"
+        >
+          <Brand />
+
+          <div
+            className="h-9 w-9 animate-spin rounded-full border-4 border-slate-200 border-t-teal-600"
+            aria-hidden="true"
+          />
+
+          <h2 className="text-xl font-semibold text-slate-800">
+            Preparing your workspace
+          </h2>
+
+          <p className="max-w-sm text-sm leading-6 text-slate-500">
+            The server may take 30–60 seconds to wake up after a period of
+            inactivity. Please wait while we connect.
+          </p>
+        </div>
+      </main>
+    );
   }
 
   return (
@@ -330,24 +284,14 @@ export default function App() {
         <Workspace />
       ) : (
         <Routes>
-          <Route
-            path="/login"
-            element={<SignIn key="login" />}
-          />
+          <Route path="/login" element={<SignIn key="login" />} />
 
           <Route
             path="/register"
-            element={
-              <SignIn key="register" register />
-            }
+            element={<SignIn key="register" register />}
           />
 
-          <Route
-            path="*"
-            element={
-              <Navigate replace to="/login" />
-            }
-          />
+          <Route path="*" element={<Navigate replace to="/login" />} />
         </Routes>
       )}
     </Auth.Provider>
