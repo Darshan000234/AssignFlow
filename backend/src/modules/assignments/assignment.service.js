@@ -58,6 +58,25 @@ export function studentVisibility(studentId) {
   };
 }
 
+export function submissionState(
+  dueAt,
+  confirmedAt = null,
+  now = new Date()
+) {
+  const status = confirmedAt
+    ? confirmedAt > dueAt
+      ? "LATE"
+      : "CONFIRMED"
+    : now > dueAt
+      ? "OVERDUE"
+      : "PENDING";
+
+  return {
+    status,
+    confirmedAt,
+  };
+}
+
 function scope(user) {
   if (user.role === "ADMIN") {
     return {
@@ -75,6 +94,16 @@ function scope(user) {
 
       include: {
         professor,
+
+        confirmations: {
+          where: {
+            studentId: user.id,
+          },
+
+          select: {
+            confirmedAt: true,
+          },
+        },
       },
     };
   }
@@ -84,6 +113,26 @@ function scope(user) {
     "FORBIDDEN",
     "Permission denied"
   );
+}
+
+function formatAssignment(row) {
+  const {
+    confirmations,
+    ...assignment
+  } = row;
+
+  if (!confirmations) {
+    return assignment;
+  }
+
+  return {
+    ...assignment,
+
+    mySubmission: submissionState(
+      row.dueAt,
+      confirmations[0]?.confirmedAt
+    ),
+  };
 }
 
 export function listGroups() {
@@ -148,8 +197,8 @@ export async function createAssignment(
   }
 }
 
-export function listAssignments(user) {
-  return prisma.assignment.findMany({
+export async function listAssignments(user) {
+  const rows = await prisma.assignment.findMany({
     ...scope(user),
 
     orderBy: [
@@ -161,6 +210,8 @@ export function listAssignments(user) {
       },
     ],
   });
+
+  return rows.map(formatAssignment);
 }
 
 export async function getAssignment(user, id) {
@@ -180,7 +231,7 @@ export async function getAssignment(user, id) {
     throw missing();
   }
 
-  return assignment;
+  return formatAssignment(assignment);
 }
 
 export async function editAssignment(

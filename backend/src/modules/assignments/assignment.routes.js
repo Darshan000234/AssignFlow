@@ -11,7 +11,13 @@ import {
   editBody,
   parse,
 } from "./assignment.validation.js";
+import { z } from "zod";
 
+import {
+  confirmSubmission,
+  assignmentReport,
+  groupProgress,
+} from "./submission.service.js";
 import * as service from "./assignment.service.js";
 
 const router = Router();
@@ -126,6 +132,75 @@ router.get(
 
     res.json({
       assignment,
+    });
+  }
+);
+
+const student = [
+  noStore,
+  requireAuth,
+  authorize("STUDENT"),
+];
+
+const confirmationBody = z.strictObject({
+  confirmed: z.literal(true),
+});
+
+router.put(
+  "/assignments/:id/confirmation",
+  student,
+  async (req, res) => {
+    const id = parse(
+      assignmentId,
+      req.params.id
+    );
+
+    parse(confirmationBody, req.body);
+
+    const {
+      created,
+      confirmation,
+    } = await confirmSubmission(
+      req.user.id,
+      id
+    );
+
+    res.status(created ? 201 : 200).json({
+      confirmation,
+    });
+  }
+);
+
+router.get(
+  "/admin/assignments/:id/report",
+  admin,
+  async (req, res) => {
+    const id = parse(
+      assignmentId,
+      req.params.id
+    );
+
+    const report = await assignmentReport(
+      req.user.id,
+      id
+    );
+
+    res.json({
+      report,
+    });
+  }
+);
+
+router.get(
+  "/groups/me/progress",
+  student,
+  async (req, res) => {
+    const progress = await groupProgress(
+      req.user.id
+    );
+
+    res.json({
+      progress,
     });
   }
 );
