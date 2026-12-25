@@ -384,7 +384,8 @@ export function AdminReport() {
             const allMembersOverdue =
               !isGroup &&
               group.confirmed === 0 &&
-              group.students.length > 0 &&
+              group.total > 0 &&
+              group.students.length === group.total &&
               group.students.every((student) => student.status === "OVERDUE");
             const groupBadgeValue =
               isGroup && group.acknowledgmentStatus

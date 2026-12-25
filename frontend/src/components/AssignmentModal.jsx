@@ -293,11 +293,11 @@ export function AssignmentModal({
                     disabled={busy}
                     className={cn(
                       inputClass(false),
-                      "appearance-none pr-9 leading-5",
+                      "h-[42px] appearance-none truncate pr-9 leading-5",
                     )}
                   >
                     <option value="INDIVIDUAL">Individual</option>
-                    <option value="GROUP">Group (leader acknowledges)</option>
+                    <option value="GROUP">Group submission</option>
                   </select>
                   <ChevronDown
                     size={16}
@@ -324,7 +324,7 @@ export function AssignmentModal({
                     disabled={busy || isGroupTask}
                     className={cn(
                       inputClass(false),
-                      "appearance-none pr-9 leading-5",
+                      "h-[42px] appearance-none truncate pr-9 leading-5",
                       isGroupTask &&
                         "cursor-not-allowed bg-slate-50 text-muted",
                     )}
