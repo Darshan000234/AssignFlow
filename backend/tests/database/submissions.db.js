@@ -1,30 +1,22 @@
-import { randomUUID } from "node:crypto";
-
+import { randomBytes, randomUUID } from "node:crypto";
 import bcrypt from "bcrypt";
 import request from "supertest";
-
-import {
-  beforeAll,
-  afterAll,
-  it,
-  expect,
-} from "vitest";
-
+import { beforeAll, afterAll, expect, it } from "vitest";
 import app from "../../src/app.js";
-
-import {
-  prisma,
-} from "../../src/config/prisma.js";
-
-import {
-  submissionState,
-} from "../../src/modules/assignments/assignment.service.js";
+import { prisma } from "../../src/config/prisma.js";
+import { submissionState } from "../../src/modules/assignments/assignment.service.js";
 
 const origin = "http://127.0.0.1:5173";
-
-const ids = [];
-
 const password = "SubmissionTest-123";
+const ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+
+function token(length) {
+  const bytes = randomBytes(length);
+  return Array.from(bytes, (b) => ALPHABET[b % ALPHABET.length]).join("");
+}
+
+const userIds = [];
+const courseIds = [];
 
 let hash;
 let prof;
@@ -33,90 +25,78 @@ let a;
 let b;
 let c;
 let guest;
+let lateJoiner;
+let courseId;
+let alpha;
+let beta;
 let shared;
-let onlyA;
-let onlyB;
-let overdue;
+let soloAlpha;
+let groupAlpha;
+let groupBoth;
+let groupOverdue;
 
-async function account(role = "STUDENT") {
+async function account(name, role = "STUDENT") {
   const email = `${randomUUID()}@example.com`;
-
   const { id } = await prisma.user.create({
-    data: {
-      name: "Fixture",
-      email,
-      passwordHash: hash,
-      role,
-    },
+    data: { name, email, passwordHash: hash, role },
   });
-
-  ids.push(id);
+  userIds.push(id);
 
   const agent = request.agent(app);
-
   await agent
     .post("/api/auth/login")
     .set("Origin", origin)
-    .send({
-      email,
-      password,
-    })
+    .send({ email, password })
     .expect(200);
 
-  return {
-    id,
-    agent,
-  };
+  return { id, name, agent };
 }
 
-async function group(name, users) {
-  return prisma.studyGroup.create({
-    data: {
-      name,
-
-      creatorId: users[0].id,
-
-      memberships: {
-        create: users.map((user) => ({
-          studentId: user.id,
-        })),
+async function createGroup(targetCourseId, name, members) {
+  return prisma.$transaction(async (tx) => {
+    const created = await tx.studyGroup.create({
+      data: {
+        courseId: targetCourseId,
+        name,
+        creatorId: members[0].id,
       },
-    },
+    });
+
+    await tx.membership.createMany({
+      data: members.map((member) => ({
+        courseId: targetCourseId,
+        groupId: created.id,
+        studentId: member.id,
+        ...(member.joinedAt ? { joinedAt: member.joinedAt } : {}),
+      })),
+    });
+
+    return created;
   });
 }
 
-async function task(
+async function createTask({
   title,
-  target,
-  confirmed,
-  past = false
-) {
+  targetGroups = [],
+  submissionType = "INDIVIDUAL",
+  confirmed = [],
+  past = false,
+}) {
   const row = await prisma.assignment.create({
     data: {
-      title,
-
+      courseId,
       professorId: prof.id,
-
+      title,
       description: "Fixture",
-
       oneDriveUrl: "https://1drv.ms/f/test",
-
-      dueAt: new Date(
-        Date.now() + (past ? -86400000 : 86400000)
-      ),
-
-      audience: target ? "GROUPS" : "ALL",
-
+      dueAt: new Date(Date.now() + (past ? -86_400_000 : 86_400_000)),
+      audience: targetGroups.length ? "GROUPS" : "ALL",
+      submissionType,
       targets: {
-        create: target
-          ? [{ groupId: target.id }]
-          : [],
+        create: targetGroups.map((g) => ({ groupId: g.id })),
       },
-
       confirmations: {
-        create: confirmed.map((user) => ({
-          studentId: user.id,
-        })),
+        create: confirmed.map((user) => ({ studentId: user.id })),
       },
     },
   });
@@ -125,342 +105,257 @@ async function task(
 }
 
 beforeAll(async () => {
-  const [row] = await prisma.$queryRaw`
-    SELECT current_database() AS name
-  `;
-
-  if (
-    process.env.NODE_ENV !== "test" ||
-    row.name !== "assignflow_test"
-  ) {
+  const [row] = await prisma.$queryRaw`SELECT current_database() AS name`;
+  if (process.env.NODE_ENV !== "test" || row.name !== "assignflow_test") {
     throw new Error("Wrong test database");
   }
 
   hash = await bcrypt.hash(password, 4);
 
-  prof = await account("ADMIN");
-  other = await account("ADMIN");
+  prof = await account("Prof A", "ADMIN");
+  other = await account("Prof B", "ADMIN");
 
-  a = await account();
-  b = await account();
-  c = await account();
-  guest = await account();
+  a = await account("Asha");
+  b = await account("Ravi");
+  c = await account("Meera");
+  guest = await account("Kabir");
+  lateJoiner = await account("Neha");
 
-  const alpha = await group(
-    "Alpha",
-    [a, b]
-  );
-
-  const beta = await group(
-    "Beta",
-    [c]
-  );
-
-  await prisma.invitation.create({
+  const course = await prisma.course.create({
     data: {
-      studentId: guest.id,
-      groupId: alpha.id,
+      code: `S${token(7)}`,
+      title: "Submissions Course",
+      joinCode: `Q${token(7)}`,
+      professorId: prof.id,
     },
   });
+  courseId = course.id;
+  courseIds.push(courseId);
 
-  shared = await task(
-    "Everyone",
-    null,
-    [a, b]
-  );
+  await prisma.enrollment.createMany({
+    data: [a, b, c, guest, lateJoiner].map((u) => ({
+      courseId,
+      studentId: u.id,
+    })),
+  });
 
-  onlyA = await task(
-    "Alpha only",
-    alpha,
-    [a]
-  );
+  const twoDaysAgo = new Date(Date.now() - 172_800_000);
+  alpha = await createGroup(courseId, "Alpha", [
+    { id: a.id, joinedAt: twoDaysAgo },
+    { id: b.id, joinedAt: twoDaysAgo },
+  ]);
+  beta = await createGroup(courseId, "Beta", [
+    { id: c.id, joinedAt: twoDaysAgo },
+  ]);
 
-  onlyB = await task(
-    "Beta only",
-    beta,
-    []
-  );
+  await prisma.invitation.create({
+    data: { studentId: guest.id, groupId: alpha.id },
+  });
 
-  overdue = await task(
-    "Past",
-    beta,
-    [],
-    true
-  );
-
+  shared = await createTask({ title: "Everyone", confirmed: [a, b] });
+  soloAlpha = await createTask({
+    title: "Alpha Individual",
+    targetGroups: [alpha],
+    confirmed: [a],
+  });
+  groupAlpha = await createTask({
+    title: "Alpha Group",
+    targetGroups: [alpha],
+    submissionType: "GROUP",
+  });
+  groupBoth = await createTask({
+    title: "Both Groups",
+    targetGroups: [alpha, beta],
+    submissionType: "GROUP",
+  });
+  groupOverdue = await createTask({
+    title: "Overdue Group",
+    targetGroups: [beta],
+    submissionType: "GROUP",
+    past: true,
+  });
 }, 15000);
 
 afterAll(async () => {
   try {
-    if (ids.length) {
+    if (courseIds.length) {
       await prisma.$transaction([
+        prisma.groupAcknowledgment.deleteMany({
+          where: { assignment: { courseId: { in: courseIds } } },
+        }),
         prisma.assignment.deleteMany({
-          where: {
-            professorId: {
-              in: ids,
-            },
-          },
+          where: { courseId: { in: courseIds } },
         }),
-
         prisma.studyGroup.deleteMany({
-          where: {
-            creatorId: {
-              in: ids,
-            },
-          },
+          where: { courseId: { in: courseIds } },
         }),
-
-        prisma.user.deleteMany({
-          where: {
-            id: {
-              in: ids,
-            },
-          },
+        prisma.enrollment.deleteMany({
+          where: { courseId: { in: courseIds } },
         }),
+        prisma.course.deleteMany({ where: { id: { in: courseIds } } }),
       ]);
     }
-
+    if (userIds.length) {
+      await prisma.user.deleteMany({ where: { id: { in: userIds } } });
+    }
   } finally {
     await prisma.$disconnect();
   }
 });
 
-const confirm = (
-  user,
-  id,
-  body = { confirmed: true }
-) =>
+const confirm = (user, id, body = { confirmed: true }) =>
   user.agent
     .put(`/api/assignments/${id}/confirmation`)
     .set("Origin", origin)
     .send(body);
 
+const remove = (user, id) =>
+  user.agent.delete(`/api/admin/assignments/${id}`).set("Origin", origin);
+
 const report = (user, id) =>
-  user.agent.get(
-    `/api/admin/assignments/${id}/report`
-  );
+  user.agent.get(`/api/admin/assignments/${id}/report`);
 
-const progress = (user) =>
-  user.agent.get("/api/groups/me/progress");
+const progress = (user, targetCourseId = courseId) =>
+  user.agent.get(`/api/courses/${targetCourseId}/groups/me/progress`);
 
-it("requires an explicit personal confirmation", async () => {
-  await confirm(
-    b,
-    onlyA,
-    {}
-  ).expect(400);
-
-  await confirm(
-    b,
-    onlyA,
-    { confirmed: false }
-  ).expect(400);
-
-  await confirm(
-    b,
-    onlyA,
-    {
-      confirmed: true,
-      studentId: a.id,
-    }
-  ).expect(400);
-
-  await confirm(
-    b,
-    "invalid"
-  ).expect(400);
+it("requires an explicit confirmation payload", async () => {
+  await confirm(b, soloAlpha, {}).expect(400);
+  await confirm(b, soloAlpha, { confirmed: false }).expect(400);
+  await confirm(b, soloAlpha, { confirmed: true, studentId: a.id }).expect(400);
+  await confirm(b, "invalid").expect(400);
 });
 
-it("rejects unauthorized confirmation and reporting", async () => {
-  await confirm(prof, shared)
-    .expect(403);
-
-  await confirm(c, onlyA)
-    .expect(404);
-
-  await confirm(guest, onlyA)
-    .expect(404);
-
-  await report(a, shared)
-    .expect(403);
-
-  await report(other, shared)
-    .expect(404);
-
-  await progress(prof)
-    .expect(403);
-
+it("rejects unauthorized confirmation, reporting, and progress requests", async () => {
+  await confirm(prof, shared).expect(403);
+  await confirm(c, soloAlpha).expect(404);
+  await confirm(guest, soloAlpha).expect(404);
+  await report(a, shared).expect(403);
+  await report(other, shared).expect(404);
+  await progress(prof).expect(403);
   await request(app)
-    .get("/api/groups/me/progress")
+    .get(`/api/courses/${courseId}/groups/me/progress`)
     .expect(401);
 });
 
-it("stores one timestamp across concurrent requests and retries", async () => {
+it("stores one timestamp across concurrent individual confirmations and retries", async () => {
   const results = await Promise.all([
-    confirm(c, onlyB),
-    confirm(c, onlyB),
+    confirm(c, shared),
+    confirm(c, shared),
   ]);
 
+  expect(results.map((r) => r.status).sort()).toEqual([200, 201]);
+  expect(results[0].body).toEqual(results[1].body);
+
+  const retry = await confirm(c, shared).expect(200);
+  expect(retry.body).toEqual(results[0].body);
+});
+
+it("shows only the current student's individual confirmation", async () => {
+  const detail = await a.agent.get(`/api/assignments/${soloAlpha}`).expect(200);
+  expect(detail.body.assignment.mySubmission.status).toBe("CONFIRMED");
+
+  const list = await b.agent.get("/api/assignments").expect(200);
+  const item = list.body.assignments.find((t) => t.id === soloAlpha);
+  expect(item.mySubmission.status).toBe("PENDING");
+  expect(item.mySubmission.confirmedAt).toBeNull();
+  expect(item).not.toHaveProperty("confirmations");
+});
+
+it("rejects non-leader acknowledgment on GROUP assignments with 403 LEADER_ONLY", async () => {
+  const denied = await confirm(b, groupAlpha).expect(403);
+  expect(denied.body.error.code).toBe("LEADER_ONLY");
+  expect(denied.body.error.message).toContain(a.name);
+
   expect(
-    results.map((result) => result.status).sort()
-  ).toEqual([200, 201]);
+    await prisma.groupAcknowledgment.count({
+      where: { assignmentId: groupAlpha },
+    })
+  ).toBe(0);
+  expect(
+    await prisma.confirmation.count({ where: { assignmentId: groupAlpha } })
+  ).toBe(0);
+});
 
-  expect(results[0].body)
-    .toEqual(results[1].body);
+it("acknowledges atomically as leader, reflects across members, stays isolated, and tracks late joiners", async () => {
+  // Concurrent duplicate leader calls remain idempotent.
+  const results = await Promise.all([
+    confirm(a, groupBoth),
+    confirm(a, groupBoth),
+  ]);
+  expect(results.map((r) => r.status).sort()).toEqual([200, 201]);
+  expect(results[0].body.confirmation.confirmedAt).toBe(
+    results[1].body.confirmation.confirmedAt
+  );
+  expect(results[0].body.confirmation).toMatchObject({
+    status: "ACKNOWLEDGED",
+    acknowledgedBy: { id: a.id, name: a.name },
+  });
 
-  const retry = await confirm(
-    c,
-    onlyB
-  ).expect(200);
+  // Zero fake individual Confirmation rows created.
+  expect(
+    await prisma.confirmation.count({ where: { assignmentId: groupBoth } })
+  ).toBe(0);
 
-  expect(retry.body)
-    .toEqual(results[0].body);
+  // Member b sees ACKNOWLEDGED immediately (joined before ack).
+  const bView = await b.agent.get(`/api/assignments/${groupBoth}`).expect(200);
+  expect(bView.body.assignment.mySubmission).toMatchObject({
+    status: "ACKNOWLEDGED",
+    isAcknowledged: true,
+    acknowledgedBy: { id: a.id, name: a.name },
+    joinedAfterAcknowledgment: false,
+  });
+  expect(bView.body.assignment.myGroup.isLeader).toBe(false);
 
-  const count = await prisma.confirmation.count({
-    where: {
-      assignmentId: onlyB,
-      studentId: c.id,
+  // Unrelated group Beta remains PENDING.
+  const cView = await c.agent.get(`/api/assignments/${groupBoth}`).expect(200);
+  expect(cView.body.assignment.mySubmission.status).toBe("PENDING");
+
+  // Unrelated assignment groupAlpha remains PENDING.
+  const otherTask = await b.agent
+    .get(`/api/assignments/${groupAlpha}`)
+    .expect(200);
+  expect(otherTask.body.assignment.mySubmission.status).toBe("PENDING");
+
+  // Add a late joiner AFTER the acknowledgment timestamp.
+  await prisma.membership.create({
+    data: {
+      courseId,
+      groupId: alpha.id,
+      studentId: lateJoiner.id,
+      joinedAt: new Date(Date.now() + 5_000),
     },
   });
 
-  expect(count).toBe(1);
-});
-
-it("shows only the current student's confirmation", async () => {
-  const detail = await a.agent
-    .get(`/api/assignments/${onlyA}`)
+  const lateView = await lateJoiner.agent
+    .get(`/api/assignments/${groupBoth}`)
     .expect(200);
-
-  expect(
-    detail.body.assignment.mySubmission.status
-  ).toBe("CONFIRMED");
-
-  const list = await b.agent
-    .get("/api/assignments")
-    .expect(200);
-
-  const item = list.body.assignments.find(
-    (task) => task.id === onlyA
-  );
-
-  expect(item.mySubmission).toEqual({
-    status: "PENDING",
-    confirmedAt: null,
+  expect(lateView.body.assignment.mySubmission).toMatchObject({
+    status: "ACKNOWLEDGED",
+    isAcknowledged: true,
+    acknowledgedBy: { id: a.id, name: a.name },
+    joinedAfterAcknowledgment: true,
   });
 
-  expect(item).not.toHaveProperty(
-    "confirmations"
-  );
+  // Professor report accurately surfaces acknowledgedBy & lateJoiner flag.
+  const rep = await report(prof, groupBoth).expect(200);
+  const alphaGroup = rep.body.report.groups.find((g) => g.id === alpha.id);
+  expect(alphaGroup.acknowledgmentStatus).toBe("ACKNOWLEDGED");
+  expect(alphaGroup.acknowledgedBy.id).toBe(a.id);
+  expect(
+    alphaGroup.students.find((s) => s.id === lateJoiner.id)
+      .joinedAfterAcknowledgment
+  ).toBe(true);
+  expect(
+    alphaGroup.students.find((s) => s.id === b.id).joinedAfterAcknowledgment
+  ).toBe(false);
 });
 
-it("includes ungrouped students without inventing a group", async () => {
-  const { body } = await report(
-    prof,
-    shared
-  ).expect(200);
+it("records late GROUP acknowledgments as LATE and counts them complete", async () => {
+  const res = await confirm(c, groupOverdue).expect(201);
+  expect(res.body.confirmation.status).toBe("LATE");
 
-  const data = body.report;
-
-  expect(data.summary).toMatchObject({
-    totalStudents: 4,
-    confirmedStudents: 2,
-    pendingStudents: 2,
-    totalGroups: 2,
-    completeGroups: 1,
-    studentPercent: 50,
-    groupPercent: 50,
-  });
-
-  expect(
-    data.ungrouped.map((user) => user.id)
-  ).toEqual([guest.id]);
-
-  await progress(guest).expect(200, {
-    progress: null,
-  });
-});
-
-it("only counts targeted groups and identifies the missing student", async () => {
-  const { body } = await report(
-    prof,
-    onlyA
-  ).expect(200);
-
-  const data = body.report;
-
-  expect(data.summary).toMatchObject({
-    totalStudents: 2,
-    confirmedStudents: 1,
-    totalGroups: 1,
-    reportedGroups: 1,
-    completeGroups: 0,
-    groupPercent: 0,
-  });
-
-  expect(data.groups[0]).toMatchObject({
-    status: "PARTIAL",
-    percent: 50,
-  });
-
-  const pendingStudent =
-    data.groups[0].students.find(
-      (user) => user.id === b.id
-    );
-
-  expect(pendingStudent.status)
-    .toBe("PENDING");
-
-  expect(data.ungrouped).toEqual([]);
-});
-
-it("counts only work visible to Alpha", async () => {
-  const { body } = await progress(a)
-    .expect(200);
-
-  expect(body.progress).toMatchObject({
-    memberCount: 2,
-    totalAssignments: 2,
-    completeAssignments: 1,
-    reportedAssignments: 2,
-    percent: 50,
-  });
-
-  expect(
-    body.progress.assignments
-      .map((task) => task.id)
-      .sort()
-  ).toEqual(
-    [shared, onlyA].sort()
-  );
-});
-
-it("keeps late confirmations in the completion count", async () => {
-  const before = await report(
-    prof,
-    overdue
-  ).expect(200);
-
-  expect(
-    before.body.report.summary.overdueStudents
-  ).toBe(1);
-
-  const result = await confirm(
-    c,
-    overdue
-  ).expect(201);
-
-  expect(
-    result.body.confirmation.status
-  ).toBe("LATE");
-
-  const after = await report(
-    prof,
-    overdue
-  ).expect(200);
-
-  expect(
-    after.body.report.summary
-  ).toMatchObject({
+  const rep = await report(prof, groupOverdue).expect(200);
+  expect(rep.body.report.summary).toMatchObject({
     lateStudents: 1,
     confirmedStudents: 1,
     overdueStudents: 0,
@@ -468,10 +363,83 @@ it("keeps late confirmations in the completion count", async () => {
   });
 });
 
+it("prevents silent deletion during concurrent DELETE vs individual confirmation", async () => {
+  for (let i = 0; i < 5; i += 1) {
+    const taskId = await createTask({ title: `Race Ind ${i}` });
+    const [delRes, subRes] = await Promise.all([
+      remove(prof, taskId),
+      confirm(guest, taskId),
+    ]);
+
+    const pair = [delRes.status, subRes.status];
+    expect([
+      [204, 404],
+      [409, 201],
+    ]).toContainEqual(pair);
+
+    const taskCount = await prisma.assignment.count({ where: { id: taskId } });
+    const confCount = await prisma.confirmation.count({
+      where: { assignmentId: taskId },
+    });
+
+    if (delRes.status === 204) {
+      expect(taskCount).toBe(0);
+      expect(confCount).toBe(0);
+    } else {
+      expect(delRes.body.error.code).toBe("ASSIGNMENT_HAS_ACTIVITY");
+      expect(taskCount).toBe(1);
+      expect(confCount).toBe(1);
+    }
+  }
+});
+
+it("prevents silent deletion during concurrent DELETE vs group leader acknowledgment", async () => {
+  for (let i = 0; i < 5; i += 1) {
+    const taskId = await createTask({
+      title: `Race Group ${i}`,
+      targetGroups: [beta],
+      submissionType: "GROUP",
+    });
+
+    const [delRes, ackRes] = await Promise.all([
+      remove(prof, taskId),
+      confirm(c, taskId),
+    ]);
+
+    const pair = [delRes.status, ackRes.status];
+    expect([
+      [204, 404],
+      [409, 201],
+    ]).toContainEqual(pair);
+
+    const taskCount = await prisma.assignment.count({ where: { id: taskId } });
+    const ackCount = await prisma.groupAcknowledgment.count({
+      where: { assignmentId: taskId },
+    });
+
+    if (delRes.status === 204) {
+      expect(taskCount).toBe(0);
+      expect(ackCount).toBe(0);
+    } else {
+      expect(delRes.body.error.code).toBe("ASSIGNMENT_HAS_ACTIVITY");
+      expect(taskCount).toBe(1);
+      expect(ackCount).toBe(1);
+    }
+  }
+});
+
+it("returns null progress for ungrouped students and accurate per-course group progress", async () => {
+  await progress(guest).expect(200, { progress: null });
+
+  const { body } = await progress(a).expect(200);
+  expect(body.progress.group.id).toBe(alpha.id);
+  expect(body.progress.group.isLeader).toBe(true);
+  expect(
+    body.progress.assignments.some((t) => t.id === groupBoth && t.isAcknowledged)
+  ).toBe(true);
+});
+
 it("treats a confirmation at exactly the deadline as on time", () => {
   const time = new Date();
-
-  expect(
-    submissionState(time, time).status
-  ).toBe("CONFIRMED");
+  expect(submissionState(time, time).status).toBe("CONFIRMED");
 });

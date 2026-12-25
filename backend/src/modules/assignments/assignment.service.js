@@ -16,6 +16,14 @@ const courseSummary = {
   },
 };
 
+const userSummary = {
+  select: {
+    id: true,
+    name: true,
+    email: true,
+  },
+};
+
 const adminDetails = {
   course: courseSummary,
   professor,
@@ -36,6 +44,27 @@ const missing = () =>
 
 const missingCourse = () =>
   new AppError(404, "COURSE_NOT_FOUND", "Course not found");
+
+// Consistent assignment-level row lock shared by deleteAssignment and
+// confirmSubmission to eliminate delete-vs-submit/ack race conditions.
+export async function lockAssignment(tx, assignmentId, professorId = null) {
+  const rows = professorId
+    ? await tx.$queryRaw`
+        SELECT id
+        FROM "Assignment"
+        WHERE id = ${assignmentId}::uuid
+          AND "professorId" = ${professorId}::uuid
+        FOR UPDATE
+      `
+    : await tx.$queryRaw`
+        SELECT id
+        FROM "Assignment"
+        WHERE id = ${assignmentId}::uuid
+        FOR UPDATE
+      `;
+
+  return rows.length > 0;
+}
 
 // Reused by assignment retrieval and submission confirmation authorization.
 // Always requires active enrollment in the assignment's course.
@@ -90,48 +119,110 @@ export function submissionState(
   };
 }
 
-function scope(user, courseId = null) {
-  if (user.role === "ADMIN") {
-    return {
-      where: {
-        professorId: user.id,
-        ...(courseId ? { courseId } : {}),
-      },
-      include: adminDetails,
-    };
-  }
-
-  if (user.role === "STUDENT") {
-    return {
-      where: studentVisibility(user.id, courseId),
-      include: {
-        course: courseSummary,
-        professor,
-        confirmations: {
-          where: {
-            studentId: user.id,
+async function loadStudentMemberships(studentId, courseId = null, includeMembers = false) {
+  const rows = await prisma.membership.findMany({
+    where: {
+      studentId,
+      ...(courseId ? { courseId } : {}),
+    },
+    select: {
+      courseId: true,
+      groupId: true,
+      joinedAt: true,
+      group: {
+        select: {
+          id: true,
+          name: true,
+          creatorId: true,
+          creator: {
+            select: {
+              id: true,
+              name: true,
+            },
           },
-          select: {
-            confirmedAt: true,
-          },
+          ...(includeMembers
+            ? {
+                memberships: {
+                  where: { student: { role: "STUDENT" } },
+                  orderBy: { joinedAt: "asc" },
+                  select: {
+                    joinedAt: true,
+                    student: userSummary,
+                  },
+                },
+              }
+            : {}),
         },
       },
+    },
+  });
+
+  return new Map(rows.map((row) => [row.courseId, row]));
+}
+
+function formatStudentAssignment(row, membershipByCourse, includeMembers, now) {
+  const { confirmations, groupAcknowledgments, ...assignment } = row;
+  const membership = membershipByCourse.get(row.courseId) ?? null;
+
+  let mySubmission;
+  let ack = null;
+
+  if (row.submissionType === "GROUP") {
+    ack =
+      membership && Array.isArray(groupAcknowledgments)
+        ? groupAcknowledgments.find((item) => item.groupId === membership.groupId) ??
+          null
+        : null;
+
+    const base = submissionState(row.dueAt, ack?.confirmedAt ?? null, now);
+    const status = base.status === "CONFIRMED" ? "ACKNOWLEDGED" : base.status;
+
+    mySubmission = {
+      status,
+      confirmedAt: base.confirmedAt,
+      isAcknowledged: Boolean(ack),
+      acknowledgedBy: ack ? ack.acknowledgedBy : null,
+      joinedAfterAcknowledgment: Boolean(
+        ack && membership && membership.joinedAt > ack.confirmedAt
+      ),
+    };
+  } else {
+    const confirmedAt = confirmations[0]?.confirmedAt ?? null;
+    const base = submissionState(row.dueAt, confirmedAt, now);
+
+    mySubmission = {
+      ...base,
+      isAcknowledged: Boolean(confirmedAt),
+      acknowledgedBy: null,
+      joinedAfterAcknowledgment: false,
     };
   }
 
-  throw new AppError(403, "FORBIDDEN", "Permission denied");
-}
-
-function formatAssignment(row) {
-  const { confirmations, ...assignment } = row;
-
-  if (!confirmations) {
-    return assignment;
-  }
+  const myGroup = membership
+    ? {
+        id: membership.group.id,
+        name: membership.group.name,
+        isLeader: membership.group.creatorId === membership.studentId,
+        leader: membership.group.creator,
+        ...(includeMembers && membership.group.memberships
+          ? {
+              members: membership.group.memberships.map((m) => ({
+                ...m.student,
+                joinedAt: m.joinedAt,
+                isLeader: m.student.id === membership.group.creatorId,
+                joinedAfterAcknowledgment: Boolean(
+                  ack && m.joinedAt > ack.confirmedAt
+                ),
+              })),
+            }
+          : {}),
+      }
+    : null;
 
   return {
     ...assignment,
-    mySubmission: submissionState(row.dueAt, confirmations[0]?.confirmedAt),
+    mySubmission,
+    myGroup,
   };
 }
 
@@ -239,30 +330,113 @@ export async function createAssignment(professorId, input) {
 }
 
 export async function listAssignments(user, courseId = null) {
+  if (user.role === "ADMIN") {
+    return prisma.assignment.findMany({
+      where: {
+        professorId: user.id,
+        ...(courseId ? { courseId } : {}),
+      },
+      include: adminDetails,
+      orderBy: [{ dueAt: "asc" }, { id: "asc" }],
+    });
+  }
+
+  if (user.role !== "STUDENT") {
+    throw new AppError(403, "FORBIDDEN", "Permission denied");
+  }
+
+  const membershipByCourse = await loadStudentMemberships(user.id, courseId, false);
+  const myGroupIds = [...membershipByCourse.values()].map((m) => m.groupId);
+
   const rows = await prisma.assignment.findMany({
-    ...scope(user, courseId),
+    where: studentVisibility(user.id, courseId),
+    include: {
+      course: courseSummary,
+      professor,
+      confirmations: {
+        where: { studentId: user.id },
+        select: { confirmedAt: true },
+      },
+      groupAcknowledgments: myGroupIds.length
+        ? {
+            where: { groupId: { in: myGroupIds } },
+            select: {
+              groupId: true,
+              confirmedAt: true,
+              acknowledgedBy: { select: { id: true, name: true } },
+            },
+          }
+        : false,
+    },
     orderBy: [{ dueAt: "asc" }, { id: "asc" }],
   });
 
-  return rows.map(formatAssignment);
+  // Attach studentId so formatStudentAssignment can compute isLeader cleanly.
+  for (const m of membershipByCourse.values()) {
+    m.studentId = user.id;
+  }
+
+  const now = new Date();
+  return rows.map((row) =>
+    formatStudentAssignment(row, membershipByCourse, false, now)
+  );
 }
 
 export async function getAssignment(user, id) {
-  const { where, include } = scope(user);
+  if (user.role === "ADMIN") {
+    const assignment = await prisma.assignment.findFirst({
+      where: { id, professorId: user.id },
+      include: adminDetails,
+    });
+
+    if (!assignment) {
+      throw missing();
+    }
+
+    return assignment;
+  }
+
+  if (user.role !== "STUDENT") {
+    throw new AppError(403, "FORBIDDEN", "Permission denied");
+  }
+
+  const membershipByCourse = await loadStudentMemberships(user.id, null, true);
+  const myGroupIds = [...membershipByCourse.values()].map((m) => m.groupId);
 
   const assignment = await prisma.assignment.findFirst({
     where: {
       id,
-      ...where,
+      ...studentVisibility(user.id),
     },
-    include,
+    include: {
+      course: courseSummary,
+      professor,
+      confirmations: {
+        where: { studentId: user.id },
+        select: { confirmedAt: true },
+      },
+      groupAcknowledgments: myGroupIds.length
+        ? {
+            where: { groupId: { in: myGroupIds } },
+            select: {
+              groupId: true,
+              confirmedAt: true,
+              acknowledgedBy: { select: { id: true, name: true } },
+            },
+          }
+        : false,
+    },
   });
 
   if (!assignment) {
     throw missing();
   }
 
-  return formatAssignment(assignment);
+  for (const m of membershipByCourse.values()) {
+    m.studentId = user.id;
+  }
+
+  return formatStudentAssignment(assignment, membershipByCourse, true, new Date());
 }
 
 export async function editAssignment(professorId, id, changes) {
@@ -286,15 +460,10 @@ export async function editAssignment(professorId, id, changes) {
 
 export async function deleteAssignment(professorId, id) {
   return prisma.$transaction(async (tx) => {
-    const task = await tx.assignment.findFirst({
-      where: {
-        id,
-        professorId,
-      },
-      select: { id: true },
-    });
-
-    if (!task) {
+    // Acquire assignment-level lock BEFORE counting activity so concurrent
+    // confirmation/acknowledgment writes cannot be silently cascaded away.
+    const locked = await lockAssignment(tx, id, professorId);
+    if (!locked) {
       throw missing();
     }
 

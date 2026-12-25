@@ -98,8 +98,9 @@ router.get("/admin/assignments/:id/report", admin, async (req, res) => {
   res.json({ report });
 });
 
-router.get("/groups/me/progress", student, async (req, res) => {
-  const progress = await groupProgress(req.user.id);
+router.get("/courses/:courseId/groups/me/progress", student, async (req, res) => {
+  const id = parse(courseId, req.params.courseId);
+  const progress = await groupProgress(req.user.id, id);
   res.json({ progress });
 });
 
