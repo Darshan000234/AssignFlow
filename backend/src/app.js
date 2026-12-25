@@ -6,6 +6,7 @@ import { env } from "./config/env.js";
 import { prisma } from "./config/prisma.js";
 
 import authRoutes from "./modules/auth/auth.routes.js";
+import courseRoutes from "./modules/courses/course.routes.js";
 import groupRoutes from "./modules/groups/group.routes.js";
 import assignmentRoutes from "./modules/assignments/assignment.routes.js";
 
@@ -36,6 +37,8 @@ app.use(cookieParser());
 app.use("/api", checkOrigin);
 
 app.use("/api/auth", authRoutes);
+
+app.use("/api", courseRoutes);
 
 app.use("/api", groupRoutes);
 
