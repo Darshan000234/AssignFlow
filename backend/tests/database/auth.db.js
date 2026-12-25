@@ -67,7 +67,6 @@ afterAll(async () => {
         },
       });
     }
-
   } finally {
     await prisma.$disconnect();
   }
@@ -118,7 +117,7 @@ it("rejects missing or invalid cookies", async () => {
     .expect(401);
 });
 
-it("supports a full session and checks the current role", async () => {
+it("supports auto-login on register, role redirects, and live role checks", async () => {
   const created = await post("register")
     .send({
       ...account,
@@ -126,13 +125,25 @@ it("supports a full session and checks the current role", async () => {
     })
     .expect(201);
 
-  expect(created.body.user).toMatchObject({
-    email,
-    role: "STUDENT",
+  expect(created.body).toMatchObject({
+    user: {
+      email,
+      role: "STUDENT",
+    },
+    roleLabel: "Student",
+    redirectTo: "/student",
   });
 
-  expect(created.body.user)
-    .not.toHaveProperty("passwordHash");
+  expect(created.body.user).not.toHaveProperty("passwordHash");
+
+  const registerCookie = created.headers["set-cookie"]?.[0];
+  expect(registerCookie).toContain("HttpOnly");
+
+  // Auto-login cookie works immediately on /auth/me.
+  await request(app)
+    .get("/api/auth/me")
+    .set("Cookie", registerCookie.split(";")[0])
+    .expect(200, created.body);
 
   await post("register")
     .send(account)
@@ -157,9 +168,7 @@ it("supports a full session and checks the current role", async () => {
     .expect(200);
 
   const cookie = login.headers["set-cookie"][0];
-
   expect(cookie).toContain("HttpOnly");
-
   expect(login.body).toEqual(created.body);
 
   await agent
@@ -169,16 +178,13 @@ it("supports a full session and checks the current role", async () => {
   // Test the authorization middleware without adding
   // a temporary administrator endpoint to the application.
   const probe = express();
-
   probe.use(cookieParser());
-
   probe.get(
     "/api/admin",
     requireAuth,
     authorize("ADMIN"),
     (req, res) => res.sendStatus(204)
   );
-
   probe.use(errorHandler);
 
   const adminRequest = () =>
@@ -189,16 +195,21 @@ it("supports a full session and checks the current role", async () => {
   await adminRequest().expect(403);
 
   await prisma.user.update({
-    where: {
-      email,
-    },
-
-    data: {
-      role: "ADMIN",
-    },
+    where: { email },
+    data: { role: "ADMIN" },
   });
 
   await adminRequest().expect(204);
+
+  const upgraded = await agent
+    .get("/api/auth/me")
+    .expect(200);
+
+  expect(upgraded.body).toMatchObject({
+    user: { role: "ADMIN" },
+    roleLabel: "Professor",
+    redirectTo: "/admin",
+  });
 
   await agent
     .post("/api/auth/logout")
@@ -208,5 +219,4 @@ it("supports a full session and checks the current role", async () => {
   await agent
     .get("/api/auth/me")
     .expect(401);
-
 }, 15000);

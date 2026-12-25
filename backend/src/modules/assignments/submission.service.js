@@ -3,29 +3,22 @@ import { prisma } from "../../config/prisma.js";
 import { AppError } from "../../utils/AppError.js";
 
 import {
+  lockAssignment,
   studentVisibility,
   submissionState,
 } from "./assignment.service.js";
 
 const missing = () =>
-  new AppError(
-    404,
-    "ASSIGNMENT_NOT_FOUND",
-    "Assignment not found"
-  );
+  new AppError(404, "ASSIGNMENT_NOT_FOUND", "Assignment not found");
 
-const percent = (n, total) =>
-  total
-    ? Math.round((100 * n) / total)
-    : null;
+const missingCourse = () =>
+  new AppError(404, "COURSE_NOT_FOUND", "Course not found");
+
+const percent = (n, total) => (total ? Math.round((100 * n) / total) : null);
 
 function completion(confirmed, total) {
   const status =
-    confirmed === 0
-      ? "PENDING"
-      : confirmed === total
-        ? "COMPLETE"
-        : "PARTIAL";
+    confirmed === 0 ? "PENDING" : confirmed === total ? "COMPLETE" : "PARTIAL";
 
   return {
     confirmed,
@@ -35,27 +28,124 @@ function completion(confirmed, total) {
   };
 }
 
-export function confirmSubmission(
-  studentId,
-  assignmentId
-) {
+export function confirmSubmission(studentId, assignmentId) {
   return prisma.$transaction(
     async (tx) => {
-      const assignment =
-        await tx.assignment.findFirst({
-          where: {
-            id: assignmentId,
+      // Acquire the same assignment-level FOR UPDATE lock as deleteAssignment
+      // so concurrent delete vs confirm/ack can never silently drop student work.
+      const locked = await lockAssignment(tx, assignmentId);
+      if (!locked) {
+        throw missing();
+      }
 
-            ...studentVisibility(studentId),
-          },
-
-          select: {
-            dueAt: true,
-          },
-        });
+      const assignment = await tx.assignment.findFirst({
+        where: {
+          id: assignmentId,
+          ...studentVisibility(studentId),
+        },
+        select: {
+          id: true,
+          courseId: true,
+          dueAt: true,
+          submissionType: true,
+        },
+      });
 
       if (!assignment) {
         throw missing();
+      }
+
+      if (assignment.submissionType === "GROUP") {
+        const membership = await tx.membership.findUnique({
+          where: {
+            courseId_studentId: {
+              courseId: assignment.courseId,
+              studentId,
+            },
+          },
+          select: {
+            groupId: true,
+            joinedAt: true,
+            group: {
+              select: {
+                id: true,
+                name: true,
+                creatorId: true,
+                creator: { select: { id: true, name: true } },
+              },
+            },
+          },
+        });
+
+        if (!membership) {
+          throw missing();
+        }
+
+        const targeted = await tx.assignmentGroup.findUnique({
+          where: {
+            assignmentId_groupId: {
+              assignmentId,
+              groupId: membership.groupId,
+            },
+          },
+          select: { groupId: true },
+        });
+
+        if (!targeted) {
+          throw missing();
+        }
+
+        if (membership.group.creatorId !== studentId) {
+          throw new AppError(
+            403,
+            "LEADER_ONLY",
+            `Only your group leader (${membership.group.creator.name}) can acknowledge this submission.`,
+          );
+        }
+
+        // Single source of truth: no fake individual Confirmation rows.
+        const { count } = await tx.groupAcknowledgment.createMany({
+          data: [
+            {
+              assignmentId,
+              groupId: membership.groupId,
+              acknowledgedById: studentId,
+            },
+          ],
+          skipDuplicates: true,
+        });
+
+        const saved = await tx.groupAcknowledgment.findUniqueOrThrow({
+          where: {
+            assignmentId_groupId: {
+              assignmentId,
+              groupId: membership.groupId,
+            },
+          },
+          select: {
+            assignmentId: true,
+            groupId: true,
+            confirmedAt: true,
+            acknowledgedBy: { select: { id: true, name: true } },
+          },
+        });
+
+        const base = submissionState(assignment.dueAt, saved.confirmedAt);
+        const status =
+          base.status === "CONFIRMED" ? "ACKNOWLEDGED" : base.status;
+
+        return {
+          created: count === 1,
+          confirmation: {
+            assignmentId,
+            groupId: saved.groupId,
+            status,
+            confirmedAt: saved.confirmedAt,
+            isAcknowledged: true,
+            acknowledgedBy: saved.acknowledgedBy,
+            joinedAfterAcknowledgment: membership.joinedAt > saved.confirmedAt,
+          },
+        };
       }
 
       const key = {
@@ -63,45 +153,37 @@ export function confirmSubmission(
         studentId,
       };
 
-      // Repeated requests must preserve the original
-      // confirmation timestamp.
-      const { count } =
-        await tx.confirmation.createMany({
-          data: [key],
+      // Repeated requests preserve the original confirmation timestamp.
+      const { count } = await tx.confirmation.createMany({
+        data: [key],
+        skipDuplicates: true,
+      });
 
-          skipDuplicates: true,
-        });
-
-      const saved =
-        await tx.confirmation.findUniqueOrThrow({
-          where: {
-            assignmentId_studentId: key,
-          },
-        });
+      const saved = await tx.confirmation.findUniqueOrThrow({
+        where: {
+          assignmentId_studentId: key,
+        },
+      });
 
       return {
         created: count === 1,
-
         confirmation: {
           ...key,
-
-          ...submissionState(
-            assignment.dueAt,
-            saved.confirmedAt
-          ),
+          ...submissionState(assignment.dueAt, saved.confirmedAt),
+          isAcknowledged: true,
+          acknowledgedBy: null,
+          joinedAfterAcknowledgment: false,
         },
       };
     },
-
-    {
-      isolationLevel: "ReadCommitted",
-    }
+    { isolationLevel: "ReadCommitted" },
   );
 }
 
 export function assignmentReport(
   professorId,
-  assignmentId
+  assignmentId,
+  statusFilter = "ALL",
 ) {
   return prisma.$transaction(
     async (tx) => {
@@ -110,16 +192,20 @@ export function assignmentReport(
           id: assignmentId,
           professorId,
         },
-
         select: {
           id: true,
+          courseId: true,
           title: true,
           audience: true,
+          submissionType: true,
           dueAt: true,
-
-          targets: {
+          course: { select: { id: true, code: true, title: true } },
+          targets: { select: { groupId: true } },
+          groupAcknowledgments: {
             select: {
               groupId: true,
+              confirmedAt: true,
+              acknowledgedBy: { select: { id: true, name: true, email: true } },
             },
           },
         },
@@ -129,103 +215,106 @@ export function assignmentReport(
         throw missing();
       }
 
-      const {
-        targets,
-        ...assignment
-      } = task;
+      const { targets, groupAcknowledgments, ...assignment } = task;
+      const targetGroupIds = targets.map((t) => t.groupId);
+      const ackByGroup = new Map(
+        groupAcknowledgments.map((ack) => [ack.groupId, ack]),
+      );
 
       const where = {
         role: "STUDENT",
+        enrollments: {
+          some: { courseId: task.courseId },
+        },
       };
 
-      // Only students belonging to targeted groups
-      // should contribute to this report.
       if (task.audience === "GROUPS") {
-        where.membership = {
-          is: {
-            groupId: {
-              in: targets.map(
-                (target) => target.groupId
-              ),
-            },
+        where.memberships = {
+          some: {
+            courseId: task.courseId,
+            groupId: { in: targetGroupIds },
           },
         };
       }
 
-      // Start from eligible students so students who
-      // have never confirmed are still included.
       const roster = await tx.user.findMany({
         where,
-
         select: {
           id: true,
           name: true,
           email: true,
-
-          membership: {
+          memberships: {
+            where: { courseId: task.courseId },
             select: {
+              joinedAt: true,
               group: {
                 select: {
                   id: true,
                   name: true,
+                  creatorId: true,
                 },
               },
             },
           },
-
           confirmations: {
-            where: {
-              assignmentId,
-            },
-
-            select: {
-              confirmedAt: true,
-            },
+            where: { assignmentId },
+            select: { confirmedAt: true },
           },
         },
-
-        orderBy: [
-          {
-            name: "asc",
-          },
-          {
-            id: "asc",
-          },
-        ],
+        orderBy: [{ name: "asc" }, { id: "asc" }],
       });
 
       const now = new Date();
-
       const buckets = new Map();
-
       const ungrouped = [];
 
       const counts = {
         CONFIRMED: 0,
+        ACKNOWLEDGED: 0,
         LATE: 0,
         PENDING: 0,
         OVERDUE: 0,
       };
 
-      for (const {
-        membership,
-        confirmations,
-        ...student
-      } of roster) {
-        const state = submissionState(
-          task.dueAt,
-          confirmations[0]?.confirmedAt,
-          now
-        );
+      for (const { memberships, confirmations, ...student } of roster) {
+        const membership = memberships[0] ?? null;
+        const group = membership?.group ?? null;
 
-        counts[state.status]++;
+        let state;
+        let acknowledgedBy = null;
+        let joinedAfterAcknowledgment = false;
+
+        if (task.submissionType === "GROUP") {
+          const ack = group ? (ackByGroup.get(group.id) ?? null) : null;
+          const base = submissionState(
+            task.dueAt,
+            ack?.confirmedAt ?? null,
+            now,
+          );
+          const status =
+            base.status === "CONFIRMED" ? "ACKNOWLEDGED" : base.status;
+          state = { status, confirmedAt: base.confirmedAt };
+          acknowledgedBy = ack?.acknowledgedBy ?? null;
+          joinedAfterAcknowledgment = Boolean(
+            ack && membership && membership.joinedAt > ack.confirmedAt,
+          );
+        } else {
+          state = submissionState(
+            task.dueAt,
+            confirmations[0]?.confirmedAt,
+            now,
+          );
+        }
+
+        counts[state.status] += 1;
 
         const row = {
           ...student,
           ...state,
+          isLeader: group ? student.id === group.creatorId : false,
+          acknowledgedBy,
+          joinedAfterAcknowledgment,
         };
-
-        const group = membership?.group;
 
         if (!group) {
           ungrouped.push(row);
@@ -233,202 +322,202 @@ export function assignmentReport(
         }
 
         if (!buckets.has(group.id)) {
+          const ack = ackByGroup.get(group.id) ?? null;
           buckets.set(group.id, {
-            ...group,
+            id: group.id,
+            name: group.name,
+            creatorId: group.creatorId,
+            acknowledgedBy: ack?.acknowledgedBy ?? null,
+            acknowledgedAt: ack?.confirmedAt ?? null,
             students: [],
           });
         }
 
-        buckets
-          .get(group.id)
-          .students.push(row);
+        buckets.get(group.id).students.push(row);
       }
 
-      const groups = [...buckets.values()].map(
-        (group) => {
-          const confirmed = group.students.filter(
-            (student) => student.confirmedAt
-          ).length;
+      const groups = [...buckets.values()].map((group) => {
+        const confirmed = group.students.filter((s) => s.confirmedAt).length;
+        const groupBase =
+          task.submissionType === "GROUP"
+            ? submissionState(task.dueAt, group.acknowledgedAt, now)
+            : null;
 
-          return {
-            ...group,
+        return {
+          ...group,
+          ...completion(confirmed, group.students.length),
+          acknowledgmentStatus: groupBase
+            ? groupBase.status === "CONFIRMED"
+              ? "ACKNOWLEDGED"
+              : groupBase.status
+            : null,
+        };
+      });
 
-            ...completion(
-              confirmed,
-              group.students.length
-            ),
-          };
-        }
-      );
-
-      const confirmed =
-        counts.CONFIRMED + counts.LATE;
-
-      const complete = groups.filter(
-        (group) => group.status === "COMPLETE"
+      const confirmedStudents =
+        counts.CONFIRMED + counts.ACKNOWLEDGED + counts.LATE;
+      const completeGroups = groups.filter(
+        (group) => group.status === "COMPLETE",
       ).length;
+
+      const matches = (student) =>
+        statusFilter === "ALL" || student.status === statusFilter;
+
+      // Preserve each group's true unfiltered progress while narrowing displayed rows.
+      const filteredGroups =
+        statusFilter === "ALL"
+          ? groups
+          : groups
+              .map((group) => {
+                const students = group.students.filter(matches);
+                return students.length
+                  ? { ...group, students, matchedCount: students.length }
+                  : null;
+              })
+              .filter(Boolean);
+
+      const filteredUngrouped =
+        statusFilter === "ALL" ? ungrouped : ungrouped.filter(matches);
+
+      const matchedStudents =
+        filteredGroups.reduce((sum, g) => sum + g.students.length, 0) +
+        filteredUngrouped.length;
 
       return {
         assignment,
-
+        filter: statusFilter,
+        matchedStudents,
         summary: {
           totalStudents: roster.length,
-
-          confirmedStudents: confirmed,
-
+          confirmedStudents,
+          onTimeConfirmedStudents: counts.CONFIRMED,
+          acknowledgedStudents: counts.ACKNOWLEDGED,
           lateStudents: counts.LATE,
-
           pendingStudents: counts.PENDING,
-
           overdueStudents: counts.OVERDUE,
-
-          studentPercent: percent(
-            confirmed,
-            roster.length
-          ),
-
+          studentPercent: percent(confirmedStudents, roster.length),
           totalGroups: groups.length,
-
-          reportedGroups: groups.filter(
-            (group) => group.confirmed > 0
-          ).length,
-
-          completeGroups: complete,
-
-          groupPercent: percent(
-            complete,
-            groups.length
-          ),
+          reportedGroups: groups.filter((group) => group.confirmed > 0).length,
+          completeGroups,
+          groupPercent: percent(completeGroups, groups.length),
         },
-
-        groups,
-
-        ungrouped,
+        groups: filteredGroups,
+        ungrouped: filteredUngrouped,
       };
     },
-
-    {
-      isolationLevel: "RepeatableRead",
-    }
+    { isolationLevel: "RepeatableRead" },
   );
 }
 
-export function groupProgress(studentId) {
+export function groupProgress(studentId, courseId) {
   return prisma.$transaction(
     async (tx) => {
-      const membership =
-        await tx.membership.findUnique({
-          where: {
-            studentId,
-          },
+      const enrollment = await tx.enrollment.findUnique({
+        where: {
+          courseId_studentId: { courseId, studentId },
+        },
+        select: { courseId: true },
+      });
 
-          select: {
-            group: {
-              select: {
-                id: true,
-                name: true,
+      if (!enrollment) {
+        throw missingCourse();
+      }
 
-                memberships: {
-                  where: {
-                    student: {
-                      role: "STUDENT",
-                    },
-                  },
-
-                  select: {
-                    studentId: true,
-                  },
-                },
+      const membership = await tx.membership.findUnique({
+        where: {
+          courseId_studentId: { courseId, studentId },
+        },
+        select: {
+          groupId: true,
+          joinedAt: true,
+          group: {
+            select: {
+              id: true,
+              name: true,
+              creatorId: true,
+              memberships: {
+                where: { student: { role: "STUDENT" } },
+                select: { studentId: true },
               },
             },
           },
-        });
+        },
+      });
 
       if (!membership) {
         return null;
       }
 
-      const {
-        memberships,
-        ...group
-      } = membership.group;
-
-      const memberIds = memberships.map(
-        (member) => member.studentId
-      );
+      const { memberships, ...group } = membership.group;
+      const memberIds = memberships.map((m) => m.studentId);
 
       const rows = await tx.assignment.findMany({
-        where: studentVisibility(studentId),
-
+        where: studentVisibility(studentId, courseId),
         select: {
           id: true,
           title: true,
           dueAt: true,
-
-          _count: {
+          submissionType: true,
+          confirmations: {
+            where: { studentId: { in: memberIds } },
+            select: { studentId: true },
+          },
+          groupAcknowledgments: {
+            where: { groupId: group.id },
             select: {
-              confirmations: {
-                where: {
-                  studentId: {
-                    in: memberIds,
-                  },
-                },
-              },
+              confirmedAt: true,
+              acknowledgedBy: { select: { id: true, name: true } },
             },
           },
         },
-
-        orderBy: [
-          {
-            dueAt: "asc",
-          },
-          {
-            id: "asc",
-          },
-        ],
+        orderBy: [{ dueAt: "asc" }, { id: "asc" }],
       });
 
       const assignments = rows.map(
-        ({ _count, ...task }) => ({
-          ...task,
+        ({ confirmations, groupAcknowledgments, ...task }) => {
+          if (task.submissionType === "GROUP") {
+            const ack = groupAcknowledgments[0] ?? null;
+            const confirmedCount = ack ? memberIds.length : 0;
+            const base = submissionState(task.dueAt, ack?.confirmedAt ?? null);
+            return {
+              ...task,
+              ...completion(confirmedCount, memberIds.length),
+              isAcknowledged: Boolean(ack),
+              acknowledgedBy: ack?.acknowledgedBy ?? null,
+              isLate: base.status === "LATE",
+            };
+          }
 
-          ...completion(
-            _count.confirmations,
-            memberIds.length
-          ),
-        })
+          return {
+            ...task,
+            ...completion(confirmations.length, memberIds.length),
+            isAcknowledged:
+              confirmations.length === memberIds.length && memberIds.length > 0,
+            acknowledgedBy: null,
+            isLate: false,
+          };
+        },
       );
 
       const complete = assignments.filter(
-        (assignment) =>
-          assignment.status === "COMPLETE"
+        (a) => a.status === "COMPLETE",
       ).length;
 
       return {
-        group,
-
+        group: {
+          id: group.id,
+          name: group.name,
+          creatorId: group.creatorId,
+          isLeader: group.creatorId === studentId,
+        },
         memberCount: memberIds.length,
-
         totalAssignments: assignments.length,
-
-        reportedAssignments: assignments.filter(
-          (assignment) =>
-            assignment.confirmed > 0
-        ).length,
-
+        reportedAssignments: assignments.filter((a) => a.confirmed > 0).length,
         completeAssignments: complete,
-
-        percent: percent(
-          complete,
-          assignments.length
-        ),
-
+        percent: percent(complete, assignments.length),
         assignments,
       };
     },
-
-    {
-      isolationLevel: "RepeatableRead",
-    }
+    { isolationLevel: "RepeatableRead" },
   );
 }

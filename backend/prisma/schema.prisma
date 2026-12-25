@@ -26,6 +26,11 @@ enum Audience {
   GROUPS
 }
 
+enum SubmissionType {
+  INDIVIDUAL
+  GROUP
+}
+
 model User {
   id           String   @id @default(uuid()) @db.Uuid
   name         String   @db.VarChar(100)
@@ -35,34 +40,79 @@ model User {
   createdAt    DateTime @default(now()) @db.Timestamptz(3)
   updatedAt    DateTime @updatedAt @db.Timestamptz(3)
 
-  createdGroup  StudyGroup?
-  membership    Membership?
-  invitations   Invitation[]
-  assignments   Assignment[]
-  confirmations Confirmation[]
+  taughtCourses        Course[]
+  enrollments          Enrollment[]
+  createdGroups        StudyGroup[]
+  memberships          Membership[]
+  invitations          Invitation[]
+  assignments          Assignment[]
+  confirmations        Confirmation[]
+  groupAcknowledgments GroupAcknowledgment[]
+}
+
+model Course {
+  id          String   @id @default(uuid()) @db.Uuid
+  code        String   @unique @db.VarChar(24)
+  title       String   @db.VarChar(120)
+  description String   @default("")
+  joinCode    String   @unique @db.VarChar(12)
+  professorId String   @db.Uuid
+  createdAt   DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt   DateTime @updatedAt @db.Timestamptz(3)
+
+  professor   User         @relation(fields: [professorId], references: [id], onDelete: Restrict)
+  enrollments Enrollment[]
+  groups      StudyGroup[]
+  assignments Assignment[]
+
+  @@index([professorId])
+}
+
+model Enrollment {
+  courseId   String   @db.Uuid
+  studentId  String   @db.Uuid
+  enrolledAt DateTime @default(now()) @db.Timestamptz(3)
+
+  course        Course       @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  student       User         @relation(fields: [studentId], references: [id], onDelete: Restrict)
+  createdGroups StudyGroup[]
+  memberships   Membership[]
+
+  @@id([courseId, studentId])
+  @@index([studentId])
 }
 
 model StudyGroup {
   id        String   @id @default(uuid()) @db.Uuid
+  courseId  String   @db.Uuid
   name      String   @db.VarChar(100)
-  creatorId String   @unique @db.Uuid
+  creatorId String   @db.Uuid
   createdAt DateTime @default(now()) @db.Timestamptz(3)
 
-  creator     User              @relation(fields: [creatorId], references: [id], onDelete: Restrict)
-  memberships Membership[]
-  invitations Invitation[]
-  targets     AssignmentGroup[]
+  course               Course                @relation(fields: [courseId], references: [id], onDelete: Restrict)
+  creator              User                  @relation(fields: [creatorId], references: [id], onDelete: Restrict)
+  creatorEnrollment    Enrollment            @relation(fields: [courseId, creatorId], references: [courseId, studentId], onDelete: Restrict)
+  memberships          Membership[]
+  invitations          Invitation[]
+  targets              AssignmentGroup[]
+  groupAcknowledgments GroupAcknowledgment[]
+
+  @@unique([courseId, creatorId])
+  @@unique([id, courseId])
 }
 
 model Membership {
-  // One classroom. A student can occupy only one roster at a time.
-  studentId String   @id @db.Uuid
+  // One group per student per course, enforced at the database level.
+  courseId  String   @db.Uuid
+  studentId String   @db.Uuid
   groupId   String   @db.Uuid
   joinedAt  DateTime @default(now()) @db.Timestamptz(3)
 
-  student User       @relation(fields: [studentId], references: [id], onDelete: Restrict)
-  group   StudyGroup @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  student    User       @relation(fields: [studentId], references: [id], onDelete: Restrict)
+  enrollment Enrollment @relation(fields: [courseId, studentId], references: [courseId, studentId], onDelete: Restrict)
+  group      StudyGroup @relation(fields: [groupId, courseId], references: [id, courseId], onDelete: Cascade)
 
+  @@id([courseId, studentId])
   @@index([groupId])
 }
 
@@ -77,26 +127,31 @@ model Invitation {
   group   StudyGroup @relation(fields: [groupId], references: [id], onDelete: Cascade)
   student User       @relation(fields: [studentId], references: [id], onDelete: Cascade)
 
-  // Reuse the row if the owner invites the same student again.
+  // Reuse the row if the leader invites the same student again.
   @@unique([groupId, studentId])
   @@index([studentId, status])
 }
 
 model Assignment {
-  id          String   @id @default(uuid()) @db.Uuid
-  professorId String   @db.Uuid
-  title       String   @db.VarChar(160)
-  description String
-  dueAt       DateTime @db.Timestamptz(3)
-  oneDriveUrl String
-  audience    Audience
-  createdAt   DateTime @default(now()) @db.Timestamptz(3)
-  updatedAt   DateTime @updatedAt @db.Timestamptz(3)
+  id             String         @id @default(uuid()) @db.Uuid
+  courseId       String         @db.Uuid
+  professorId    String         @db.Uuid
+  title          String         @db.VarChar(160)
+  description    String
+  dueAt          DateTime       @db.Timestamptz(3)
+  oneDriveUrl    String
+  audience       Audience
+  submissionType SubmissionType @default(INDIVIDUAL)
+  createdAt      DateTime       @default(now()) @db.Timestamptz(3)
+  updatedAt      DateTime       @updatedAt @db.Timestamptz(3)
 
-  professor     User              @relation(fields: [professorId], references: [id], onDelete: Restrict)
-  targets       AssignmentGroup[]
-  confirmations Confirmation[]
+  course               Course                @relation(fields: [courseId], references: [id], onDelete: Restrict)
+  professor            User                  @relation(fields: [professorId], references: [id], onDelete: Restrict)
+  targets              AssignmentGroup[]
+  confirmations        Confirmation[]
+  groupAcknowledgments GroupAcknowledgment[]
 
+  @@index([courseId, dueAt])
   @@index([professorId, dueAt])
   @@index([audience, dueAt])
 }
@@ -122,4 +177,19 @@ model Confirmation {
 
   @@id([assignmentId, studentId])
   @@index([studentId])
+}
+
+model GroupAcknowledgment {
+  assignmentId     String   @db.Uuid
+  groupId          String   @db.Uuid
+  acknowledgedById String   @db.Uuid
+  confirmedAt      DateTime @default(now()) @db.Timestamptz(3)
+
+  assignment     Assignment @relation(fields: [assignmentId], references: [id], onDelete: Cascade)
+  group          StudyGroup @relation(fields: [groupId], references: [id], onDelete: Restrict)
+  acknowledgedBy User       @relation(fields: [acknowledgedById], references: [id], onDelete: Restrict)
+
+  @@id([assignmentId, groupId])
+  @@index([groupId])
+  @@index([acknowledgedById])
 }
