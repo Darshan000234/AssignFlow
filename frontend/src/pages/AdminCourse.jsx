@@ -341,7 +341,8 @@ export function AdminCourse() {
       </div>
 
       {/* Join code banner */}
-      <Card className="flex flex-col gap-4 border-brand-border bg-brand-soft/35 p-4 sm:flex-row sm:items-center sm:justify-between">
+      <Card className="flex flex-col gap-4 border-brand-border bg-brand-soft/35 p-4 lg:flex-row lg:items-center lg:justify-between">
+        {" "}
         <div className="flex items-start gap-3">
           <span
             className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-brand-soft text-brand"
@@ -358,7 +359,6 @@ export function AdminCourse() {
             </p>
           </div>
         </div>
-
         <div className="flex flex-wrap items-center gap-2">
           <code className="rounded-lg border border-brand-border bg-surface px-3.5 py-1.5 font-mono text-base font-bold tracking-widest text-ink">
             {course.joinCode}
@@ -383,7 +383,7 @@ export function AdminCourse() {
       <div
         role="tablist"
         aria-label="Course management sections"
-        className="flex flex-wrap gap-1 border-b border-line"
+        className="flex flex-nowrap gap-1 overflow-x-auto border-b border-line"
       >
         {tabs.map((item) => {
           const active = tab === item.id;
@@ -395,7 +395,7 @@ export function AdminCourse() {
               aria-selected={active}
               onClick={() => setTab(item.id)}
               className={cn(
-                "-mb-px inline-flex cursor-pointer items-center gap-2 border-b-2 px-4 py-2.5 text-sm font-medium transition-colors",
+                "-mb-px inline-flex shrink-0 cursor-pointer items-center gap-2 whitespace-nowrap border-b-2 px-4 py-2.5 text-sm font-medium transition-colors",
                 active
                   ? "border-brand text-brand"
                   : "border-transparent text-muted hover:text-ink",

@@ -37,7 +37,8 @@ const FILTERS = ["ALL", "PENDING", "COMPLETED", "OVERDUE"];
 function matchesFilter(assignment, filter) {
   const status = assignment.mySubmission.status;
   if (filter === "ALL") return true;
-  if (filter === "COMPLETED") return Boolean(assignment.mySubmission.confirmedAt);
+  if (filter === "COMPLETED")
+    return Boolean(assignment.mySubmission.confirmedAt);
   if (filter === "PENDING") return status === "PENDING";
   if (filter === "OVERDUE") return status === "OVERDUE";
   return true;
@@ -49,7 +50,7 @@ function GroupPanel({ course, myGroup, progress, invitations, reload }) {
   const [entry, setEntry] = useState("");
 
   const courseInvites = invitations.filter(
-    (inv) => inv.group.courseId === course.id
+    (inv) => inv.group.courseId === course.id,
   );
 
   function handleCreateGroup(e) {
@@ -94,7 +95,7 @@ function GroupPanel({ course, myGroup, progress, invitations, reload }) {
       notify(
         action === "ACCEPT"
           ? `Joined ${invitation.group.name}`
-          : "Invitation declined."
+          : "Invitation declined.",
       );
       reload();
     });
@@ -103,10 +104,14 @@ function GroupPanel({ course, myGroup, progress, invitations, reload }) {
   return (
     <div className="space-y-4">
       <Card className="space-y-4">
-        <div className="flex items-start justify-between gap-2">
+        <div className="flex flex-wrap items-start justify-between gap-2">
           <div className="min-w-0">
             <h2 className="flex items-center gap-2 text-base font-semibold text-ink">
-              <Users size={17} className="shrink-0 text-brand" aria-hidden="true" />
+              <Users
+                size={17}
+                className="shrink-0 text-brand"
+                aria-hidden="true"
+              />
               <span className="truncate">
                 {myGroup ? myGroup.name : "Course group"}
               </span>
@@ -145,12 +150,15 @@ function GroupPanel({ course, myGroup, progress, invitations, reload }) {
                   key={member.id}
                   className="flex items-center justify-between gap-2 py-2.5"
                 >
-                  <div className="min-w-0">
+                  <div className="min-w-0 flex-1">
                     <p className="truncate text-sm font-medium text-ink">
                       {member.name}
                     </p>
                     <p className="truncate text-xs text-muted">
-                      {member.email} · Joined {formatShortDate(member.joinedAt)}
+                      {member.email}
+                    </p>
+                    <p className="text-[11px] text-muted">
+                      Joined {formatShortDate(member.joinedAt)}
                     </p>
                   </div>
                   {member.isLeader && (
@@ -185,7 +193,12 @@ function GroupPanel({ course, myGroup, progress, invitations, reload }) {
                   />
                 </Field>
                 {error && <Alert variant="error">{error}</Alert>}
-                <Button type="submit" size="sm" loading={busy} className="w-full">
+                <Button
+                  type="submit"
+                  size="sm"
+                  loading={busy}
+                  className="w-full"
+                >
                   <UserPlus size={14} aria-hidden="true" />
                   {busy ? "Sending…" : "Send invitation"}
                 </Button>
@@ -248,14 +261,6 @@ function GroupPanel({ course, myGroup, progress, invitations, reload }) {
               </div>
               <div className="flex items-center gap-2">
                 <Button
-                  size="sm"
-                  loading={busy}
-                  onClick={() => respondInvite(inv, "ACCEPT")}
-                  className="flex-1"
-                >
-                  Accept
-                </Button>
-                <Button
                   variant="secondary"
                   size="sm"
                   disabled={busy}
@@ -263,6 +268,14 @@ function GroupPanel({ course, myGroup, progress, invitations, reload }) {
                   className="flex-1"
                 >
                   Decline
+                </Button>
+                <Button
+                  size="sm"
+                  loading={busy}
+                  onClick={() => respondInvite(inv, "ACCEPT")}
+                  className="flex-1"
+                >
+                  Accept
                 </Button>
               </div>
             </div>
@@ -291,13 +304,15 @@ export function StudentCourse() {
         invitations: invitesRes.data.invitations,
       };
     },
-    [courseId]
+    [courseId],
   );
 
   if (loading) {
     return (
       <div className="space-y-5">
-        <Breadcrumbs items={[{ label: "Courses", to: "/student" }, { label: "Loading…" }]} />
+        <Breadcrumbs
+          items={[{ label: "Courses", to: "/student" }, { label: "Loading…" }]}
+        />
         <CardSkeletonGrid count={3} />
       </div>
     );
@@ -306,7 +321,12 @@ export function StudentCourse() {
   if (error && !data) {
     return (
       <div className="space-y-4">
-        <Breadcrumbs items={[{ label: "Courses", to: "/student" }, { label: "Unavailable" }]} />
+        <Breadcrumbs
+          items={[
+            { label: "Courses", to: "/student" },
+            { label: "Unavailable" },
+          ]}
+        />
         <Alert variant="error" title="Could not open course">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span>{error}</span>
@@ -333,10 +353,7 @@ export function StudentCourse() {
     <div className="animate-fade-in space-y-6">
       <div>
         <Breadcrumbs
-          items={[
-            { label: "Courses", to: "/student" },
-            { label: course.code },
-          ]}
+          items={[{ label: "Courses", to: "/student" }, { label: course.code }]}
         />
 
         <div className="flex flex-wrap items-start justify-between gap-4">
@@ -395,7 +412,7 @@ export function StudentCourse() {
               "flex-1 cursor-pointer rounded-md px-3 py-2 text-xs font-semibold transition-colors",
               mobileTab === tab.id
                 ? "bg-brand-soft text-brand"
-                : "text-muted hover:text-ink"
+                : "text-muted hover:text-ink",
             )}
           >
             {tab.label}
@@ -403,13 +420,13 @@ export function StudentCourse() {
         ))}
       </div>
 
-      <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_21rem]">
+      <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-[minmax(0,1fr)_21rem]">
         {/* Assignments column */}
         <section
           aria-label="Course assignments"
           className={cn(
             "min-w-0 space-y-4",
-            mobileTab !== "assignments" && "hidden lg:block"
+            mobileTab !== "assignments" && "hidden lg:block",
           )}
         >
           <div className="flex flex-wrap items-center gap-2">
@@ -433,14 +450,16 @@ export function StudentCourse() {
                     "inline-flex cursor-pointer items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium transition-colors",
                     active
                       ? "border-brand bg-brand text-white"
-                      : "border-line bg-surface text-muted hover:border-brand-border hover:text-ink"
+                      : "border-line bg-surface text-muted hover:border-brand-border hover:text-ink",
                   )}
                 >
                   {label}
                   <span
                     className={cn(
                       "rounded-full px-1.5 py-0 text-[10px] tabular-nums",
-                      active ? "bg-white/20 text-white" : "bg-canvas text-muted"
+                      active
+                        ? "bg-white/20 text-white"
+                        : "bg-canvas text-muted",
                     )}
                   >
                     {filterCounts[key]}
@@ -503,7 +522,7 @@ export function StudentCourse() {
                         <span className="font-medium text-ink">
                           {formatRelativeDeadline(
                             assignment.dueAt,
-                            Boolean(sub.confirmedAt)
+                            Boolean(sub.confirmedAt),
                           )}
                         </span>
                       </div>
@@ -529,7 +548,7 @@ export function StudentCourse() {
         {/* Course-scoped Group panel */}
         <aside
           aria-label="Group management"
-          className={cn(mobileTab !== "group" && "hidden lg:block")}
+          className={cn("min-w-0", mobileTab !== "group" && "hidden lg:block")}
         >
           <GroupPanel
             course={course}

@@ -208,9 +208,9 @@ export function AuthPage({ mode = "login" }) {
             <p className="inline-flex items-center rounded-full border border-slate-700 bg-slate-800/80 px-3 py-1 text-xs font-medium text-indigo-200">
               Academic Submission Workspace
             </p>
-            <h1 className="text-4xl font-bold leading-tight tracking-tight text-white">
+            <p className="text-4xl font-bold leading-tight tracking-tight text-white">
               Coursework, groups, and confirmations — in sync.
-            </h1>
+            </p>
             <p className="text-sm leading-6 text-slate-300">
               A focused platform connecting students and professors from course
               enrollment through verified group acknowledgment.
@@ -228,7 +228,7 @@ export function AuthPage({ mode = "login" }) {
                 </span>
                 <div>
                   <p className="text-sm font-semibold text-white">{title}</p>
-                  <p className="mt-0.5 text-xs leading-5 text-slate-400">
+                  <p className="mt-0.5 text-xs leading-5 text-slate-300">
                     {text}
                   </p>
                 </div>
@@ -237,7 +237,7 @@ export function AuthPage({ mode = "login" }) {
           </ul>
         </div>
 
-        <p className="text-xs text-slate-500">
+        <p className="text-xs text-slate-400">
           Joineazy Round 2 · AssignFlow Academic SaaS
         </p>
       </aside>
@@ -351,7 +351,7 @@ export function AuthPage({ mode = "login" }) {
                     type="button"
                     onClick={() => setShowPassword((prev) => !prev)}
                     aria-label={showPassword ? "Hide password" : "Show password"}
-                    className="absolute inset-y-0 right-0 flex w-10 cursor-pointer items-center justify-center rounded-r-lg text-muted transition-colors hover:text-ink"
+                    className="absolute inset-y-0 right-0 flex w-11 cursor-pointer items-center justify-center rounded-r-lg text-muted transition-colors hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand"
                   >
                     {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
                   </button>
@@ -367,7 +367,7 @@ export function AuthPage({ mode = "login" }) {
                     </Requirement>
                     <Requirement met={maxBytesMet}>
                       No more than 72 UTF-8 bytes
-                      {passwordBytes > 40 ? ` (${passwordBytes}/72 used)` : ""}
+                      {passwordBytes > 0 ? ` (${passwordBytes}/72 used)` : ""}
                     </Requirement>
                   </ul>
                 )}
@@ -427,7 +427,7 @@ export function AuthPage({ mode = "login" }) {
                 type="submit"
                 size="lg"
                 loading={busy}
-                className="w-full pt-2.5"
+                className="min-h-11 w-full"
               >
                 {busy
                   ? isRegister

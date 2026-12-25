@@ -1,12 +1,6 @@
 import { useState } from "react";
 import { Link, NavLink } from "react-router-dom";
-import {
-  BookOpen,
-  KeyRound,
-  LogOut,
-  Menu,
-  X,
-} from "lucide-react";
+import { BookOpen, KeyRound, LogOut, Menu, X } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 import { useAction } from "../hooks/useAction";
 import { Alert, Brand, Button, CopyButton, Modal } from "./ui";
@@ -40,7 +34,10 @@ export function Layout({ children }) {
               {roleLabel}
             </span>
 
-            <nav aria-label="Main navigation" className="hidden md:flex md:items-center md:gap-1">
+            <nav
+              aria-label="Main navigation"
+              className="hidden md:flex md:items-center md:gap-1"
+            >
               <NavLink
                 to={homePath}
                 end={false}
@@ -49,7 +46,7 @@ export function Layout({ children }) {
                     "inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-medium transition-colors",
                     isActive
                       ? "bg-brand-soft text-brand"
-                      : "text-muted hover:bg-slate-100 hover:text-ink"
+                      : "text-muted hover:bg-slate-100 hover:text-ink",
                   )
                 }
               >
@@ -116,7 +113,14 @@ export function Layout({ children }) {
               <NavLink
                 to={homePath}
                 onClick={() => setMenuOpen(false)}
-                className="flex items-center gap-2 rounded-lg bg-brand-soft px-3 py-2 text-sm font-medium text-brand"
+                className={({ isActive }) =>
+                  cn(
+                    "flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium transition-colors",
+                    isActive
+                      ? "bg-brand-soft text-brand"
+                      : "text-muted hover:bg-slate-100 hover:text-ink",
+                  )
+                }
               >
                 <BookOpen size={15} aria-hidden="true" />
                 Courses

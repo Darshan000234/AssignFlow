@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Info, Lock, Users } from "lucide-react";
+import { ChevronDown, Info, Lock, Users } from "lucide-react";
 import { api } from "../api/client";
 import { useAction } from "../hooks/useAction";
 import {
@@ -11,11 +11,7 @@ import {
   inputClass,
   useToast,
 } from "./ui";
-import {
-  cn,
-  isValidOneDriveUrl,
-  toLocalDateTimeInput,
-} from "../utils/format";
+import { cn, isValidOneDriveUrl, toLocalDateTimeInput } from "../utils/format";
 
 export function AssignmentModal({
   course,
@@ -111,7 +107,11 @@ export function AssignmentModal({
         "Enter a valid HTTPS OneDrive or SharePoint sharing link (not the root homepage).";
     }
 
-    if (!isEdit && current.audience === "GROUPS" && current.groupIds.length === 0) {
+    if (
+      !isEdit &&
+      current.audience === "GROUPS" &&
+      current.groupIds.length === 0
+    ) {
       errors.groupIds = "Select at least one group in this course.";
     }
 
@@ -283,18 +283,28 @@ export function AssignmentModal({
           <>
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <Field label="Submission type" htmlFor="assignment-type">
-                <select
-                  id="assignment-type"
-                  value={values.submissionType}
-                  onChange={(e) =>
-                    updateField("submissionType", e.target.value)
-                  }
-                  disabled={busy}
-                  className={inputClass(false)}
-                >
-                  <option value="INDIVIDUAL">Individual</option>
-                  <option value="GROUP">Group (leader acknowledges)</option>
-                </select>
+                <div className="relative">
+                  <select
+                    id="assignment-type"
+                    value={values.submissionType}
+                    onChange={(e) =>
+                      updateField("submissionType", e.target.value)
+                    }
+                    disabled={busy}
+                    className={cn(
+                      inputClass(false),
+                      "appearance-none pr-9 leading-5",
+                    )}
+                  >
+                    <option value="INDIVIDUAL">Individual</option>
+                    <option value="GROUP">Group (leader acknowledges)</option>
+                  </select>
+                  <ChevronDown
+                    size={16}
+                    aria-hidden="true"
+                    className="pointer-events-none absolute top-1/2 right-3 -translate-y-1/2 text-muted"
+                  />
+                </div>
               </Field>
 
               <Field
@@ -306,21 +316,30 @@ export function AssignmentModal({
                     : ""
                 }
               >
-                <select
-                  id="assignment-audience"
-                  value={isGroupTask ? "GROUPS" : values.audience}
-                  onChange={(e) => updateField("audience", e.target.value)}
-                  disabled={busy || isGroupTask}
-                  className={cn(
-                    inputClass(false),
-                    isGroupTask && "cursor-not-allowed bg-slate-50 text-muted"
-                  )}
-                >
-                  {!isGroupTask && (
-                    <option value="ALL">All enrolled students</option>
-                  )}
-                  <option value="GROUPS">Selected groups</option>
-                </select>
+                <div className="relative">
+                  <select
+                    id="assignment-audience"
+                    value={isGroupTask ? "GROUPS" : values.audience}
+                    onChange={(e) => updateField("audience", e.target.value)}
+                    disabled={busy || isGroupTask}
+                    className={cn(
+                      inputClass(false),
+                      "appearance-none pr-9 leading-5",
+                      isGroupTask &&
+                        "cursor-not-allowed bg-slate-50 text-muted",
+                    )}
+                  >
+                    {!isGroupTask && (
+                      <option value="ALL">All enrolled students</option>
+                    )}
+                    <option value="GROUPS">Selected groups</option>
+                  </select>
+                  <ChevronDown
+                    size={16}
+                    aria-hidden="true"
+                    className="pointer-events-none absolute top-1/2 right-3 -translate-y-1/2 text-muted"
+                  />
+                </div>
               </Field>
             </div>
 
@@ -365,7 +384,7 @@ export function AssignmentModal({
                             "flex cursor-pointer items-center justify-between gap-3 rounded-lg border px-3 py-2 text-sm transition-colors",
                             checked
                               ? "border-brand bg-brand-soft/50 text-ink"
-                              : "border-line bg-surface hover:border-brand-border"
+                              : "border-line bg-surface hover:border-brand-border",
                           )}
                         >
                           <span className="flex min-w-0 items-center gap-2.5">
@@ -414,11 +433,7 @@ export function AssignmentModal({
             Cancel
           </Button>
           <Button type="submit" loading={busy}>
-            {busy
-              ? "Saving…"
-              : isEdit
-                ? "Save changes"
-                : "Publish assignment"}
+            {busy ? "Saving…" : isEdit ? "Save changes" : "Publish assignment"}
           </Button>
         </div>
       </form>

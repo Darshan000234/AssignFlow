@@ -42,7 +42,7 @@ export function StudentAssignment() {
       const res = await api.get(`/assignments/${id}`, { signal });
       return res.data.assignment;
     },
-    [id]
+    [id],
   );
 
   if (loading) {
@@ -60,7 +60,10 @@ export function StudentAssignment() {
     return (
       <div className="space-y-4">
         <Breadcrumbs
-          items={[{ label: "Courses", to: "/student" }, { label: "Unavailable" }]}
+          items={[
+            { label: "Courses", to: "/student" },
+            { label: "Unavailable" },
+          ]}
         />
         <Alert variant="error" title="Could not load assignment">
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -105,7 +108,7 @@ export function StudentAssignment() {
     notify(
       isGroup
         ? `Acknowledged submission for ${myGroup.name}`
-        : "Submission confirmed"
+        : "Submission confirmed",
     );
     reload();
   }
@@ -231,7 +234,7 @@ export function StudentAssignment() {
         </div>
 
         {/* Right: Submission progress, acknowledgment state & group roster */}
-        <div className="space-y-5">
+        <div className="min-w-0 space-y-5">
           <Card className="space-y-4">
             <div className="flex items-center justify-between gap-2">
               <h2 className="text-base font-semibold text-ink">
@@ -268,7 +271,7 @@ export function StudentAssignment() {
                 <div
                   className={
                     isLate
-                      ? "rounded-lg border border-red-200 bg-danger-soft/70 p-3.5 text-sm text-danger-ink"
+                      ? "rounded-lg border border-amber-200 bg-warning-soft/70 p-3.5 text-sm text-warning-ink"
                       : "rounded-lg border border-emerald-200 bg-success-soft/70 p-3.5 text-sm text-success-ink"
                   }
                 >
@@ -324,8 +327,9 @@ export function StudentAssignment() {
                       aria-hidden="true"
                     />
                     <p>
-                      You are the <span className="font-semibold">Group Leader</span>{" "}
-                      for <span className="font-semibold">{myGroup.name}</span>.
+                      You are the{" "}
+                      <span className="font-semibold">Group Leader</span> for{" "}
+                      <span className="font-semibold">{myGroup.name}</span>.
                       Once your team uploads to OneDrive, acknowledge below to
                       mark submission for all members.
                     </p>
@@ -350,13 +354,14 @@ export function StudentAssignment() {
             ) : (
               <div className="space-y-3">
                 <p className="flex items-start gap-2 text-xs text-muted">
-                  <Clock size={14} className="mt-0.5 shrink-0" aria-hidden="true" />
+                  <Clock
+                    size={14}
+                    className="mt-0.5 shrink-0"
+                    aria-hidden="true"
+                  />
                   Confirm only after uploading your file to the OneDrive folder.
                 </p>
-                <Button
-                  className="w-full"
-                  onClick={() => setConfirmOpen(true)}
-                >
+                <Button className="w-full" onClick={() => setConfirmOpen(true)}>
                   Yes, I have submitted
                 </Button>
               </div>

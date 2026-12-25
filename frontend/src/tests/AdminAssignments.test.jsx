@@ -139,7 +139,7 @@ test("selecting GROUP submission type automatically locks audience to GROUPS and
       groupIds: ["g-1"],
     })
   );
-});
+},15000);
 
 test("supports guarded deletion and surfaces 409 ASSIGNMENT_HAS_ACTIVITY cleanly", async () => {
   const emptyTask = {

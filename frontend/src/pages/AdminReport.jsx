@@ -75,18 +75,21 @@ export function AdminReport() {
     async (signal) => {
       const res = await api.get(
         `/admin/assignments/${id}/report?status=${filter}`,
-        { signal }
+        { signal },
       );
       return res.data.report;
     },
-    [id, filter]
+    [id, filter],
   );
 
   if (loading && !data) {
     return (
       <div className="space-y-5">
         <Breadcrumbs
-          items={[{ label: "Courses", to: "/admin" }, { label: "Loading report…" }]}
+          items={[
+            { label: "Courses", to: "/admin" },
+            { label: "Loading report…" },
+          ]}
         />
         <CardSkeletonGrid count={3} />
       </div>
@@ -97,7 +100,10 @@ export function AdminReport() {
     return (
       <div className="space-y-4">
         <Breadcrumbs
-          items={[{ label: "Courses", to: "/admin" }, { label: "Report unavailable" }]}
+          items={[
+            { label: "Courses", to: "/admin" },
+            { label: "Report unavailable" },
+          ]}
         />
         <Alert variant="error" title="Could not load report">
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -314,14 +320,14 @@ export function AdminReport() {
                   "inline-flex cursor-pointer items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium transition-colors",
                   active
                     ? "border-brand bg-brand text-white"
-                    : "border-line bg-surface text-muted hover:border-brand-border hover:text-ink"
+                    : "border-line bg-surface text-muted hover:border-brand-border hover:text-ink",
                 )}
               >
                 {opt.label}
                 <span
                   className={cn(
                     "rounded-full px-1.5 py-0 text-[10px] tabular-nums",
-                    active ? "bg-white/20 text-white" : "bg-canvas text-muted"
+                    active ? "bg-white/20 text-white" : "bg-canvas text-muted",
                   )}
                 >
                   {opt.count}
@@ -333,7 +339,8 @@ export function AdminReport() {
 
         {filter !== "ALL" && (
           <p className="text-xs text-muted tabular-nums">
-            Showing <span className="font-semibold text-ink">{matchedStudents}</span>{" "}
+            Showing{" "}
+            <span className="font-semibold text-ink">{matchedStudents}</span>{" "}
             matching {matchedStudents === 1 ? "student" : "students"} (summary
             above is unfiltered)
           </p>
@@ -370,46 +377,55 @@ export function AdminReport() {
         <div
           className={cn(
             "space-y-4 transition-opacity duration-150",
-            refreshing && "opacity-70"
+            refreshing && "opacity-70",
           )}
         >
-          {groups.map((group) => (
-            <Card key={group.id} className="space-y-4">
-              <div className="flex flex-wrap items-start justify-between gap-3">
-                <div className="min-w-0 space-y-1">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <h2 className="text-base font-semibold text-ink">
-                      {group.name}
-                    </h2>
-                    <span className="text-xs tabular-nums text-muted">
-                      {group.confirmed}/{group.total} completed
-                    </span>
-                    {filter !== "ALL" && group.matchedCount != null && (
-                      <span className="rounded-full bg-brand-soft px-2 py-0.5 text-[11px] font-medium tabular-nums text-brand">
-                        {group.matchedCount} of {group.total} shown
+          {groups.map((group) => {
+            const allMembersOverdue =
+              !isGroup &&
+              group.confirmed === 0 &&
+              group.students.length > 0 &&
+              group.students.every((student) => student.status === "OVERDUE");
+            const groupBadgeValue =
+              isGroup && group.acknowledgmentStatus
+                ? group.acknowledgmentStatus
+                : allMembersOverdue
+                  ? "OVERDUE"
+                  : group.status;
+
+            return (
+              <Card key={group.id} className="space-y-4">
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div className="min-w-0 space-y-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h2 className="text-base font-semibold text-ink">
+                        {group.name}
+                      </h2>
+                      <span className="text-xs tabular-nums text-muted">
+                        {group.confirmed}/{group.total} completed
                       </span>
-                    )}
+                      {filter !== "ALL" && group.matchedCount != null && (
+                        <span className="rounded-full bg-brand-soft px-2 py-0.5 text-[11px] font-medium tabular-nums text-brand">
+                          {group.matchedCount} of {group.total} shown
+                        </span>
+                      )}
+                    </div>
+
+                    {isGroup &&
+                      group.acknowledgedAt &&
+                      group.acknowledgedBy && (
+                        <p className="text-xs text-muted tabular-nums">
+                          Acknowledged by{" "}
+                          <span className="font-semibold text-ink">
+                            {group.acknowledgedBy.name}
+                          </span>{" "}
+                          on {formatDate(group.acknowledgedAt)}
+                        </p>
+                      )}
                   </div>
 
-                  {isGroup && group.acknowledgedAt && group.acknowledgedBy && (
-                    <p className="text-xs text-muted tabular-nums">
-                      Acknowledged by{" "}
-                      <span className="font-semibold text-ink">
-                        {group.acknowledgedBy.name}
-                      </span>{" "}
-                      on {formatDate(group.acknowledgedAt)}
-                    </p>
-                  )}
+                  <StatusBadge value={groupBadgeValue} />
                 </div>
-
-                <StatusBadge
-                  value={
-                    isGroup && group.acknowledgmentStatus
-                      ? group.acknowledgmentStatus
-                      : group.status
-                  }
-                />
-              </div>
 
               <ProgressBar
                 value={group.percent}
@@ -426,8 +442,8 @@ export function AdminReport() {
               <div className="border-t border-slate-100">
                 <StudentRoster students={group.students} />
               </div>
-            </Card>
-          ))}
+            </Card>);
+          })}
 
           {ungrouped.length > 0 && (
             <Card className="space-y-3">
