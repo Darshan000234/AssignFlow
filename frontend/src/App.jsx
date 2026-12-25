@@ -1,299 +1,114 @@
-import { createContext, useContext, useEffect, useState } from "react";
+import { Navigate, Route, Routes } from "react-router-dom";
+import { AuthProvider, useAuth } from "./context/AuthContext";
+import { ToastProvider, Card } from "./components/ui";
+import { Layout } from "./components/Layout";
+import { AuthPage } from "./pages/AuthPage";
 
-import {
-  Link,
-  NavLink,
-  Routes,
-  Route,
-  Navigate,
-  useNavigate,
-} from "react-router-dom";
-
-import { LogOut } from "lucide-react";
-
-import { api } from "./api/client";
-
-import { Brand, message, useAction } from "./ui";
-
-import { Student, Group } from "./Student";
-import { Admin, Report } from "./Admin";
-
-const Auth = createContext(null);
-
-function SignIn({ register = false }) {
-  const { setUser, notice } = useContext(Auth);
-
-  const { run, error, busy } = useAction();
-
-  const navigate = useNavigate();
-
-  function submit(e) {
-    e.preventDefault();
-
-    const data = Object.fromEntries(new FormData(e.currentTarget));
-
-    run(async () => {
-      if (register) {
-        await api.post("/auth/register", data);
-
-        navigate("/login?created=1", {
-          replace: true,
-        });
-      } else {
-        const res = await api.post("/auth/login", data);
-
-        setUser(res.data.user);
-      }
-    });
-  }
-
+// Temporary clean placeholders replaced in Phases 4.3, 4.4, 5.1, and 5.2.
+function WorkspacePlaceholder({ title, subtitle }) {
   return (
-    <main className="auth">
-      <aside>
-        <Brand />
-
-        <h1>
-          Coursework,
-          <br />
-          in sync.
-        </h1>
-
-        <p>Share assignments, form groups and track every confirmation.</p>
-      </aside>
-
-      <form onSubmit={submit}>
-        <h1>{register ? "Join your class" : "Welcome back"}</h1>
-
-        <p>
-          {register
-            ? "Create a student account."
-            : "Sign in as a student or professor."}
-        </p>
-
-        {!register && location.search === "?created=1" && (
-          <p role="status">Account created. Please sign in.</p>
-        )}
-
-        {notice && <p role="status">{notice}</p>}
-
-        {register && (
-          <label>
-            Full name
-            <input required name="name" minLength={2} maxLength={100} />
-          </label>
-        )}
-
-        <label>
-          Email
-          <input required type="email" name="email" autoComplete="email" />
-        </label>
-
-        <label>
-          Password
-          <input
-            required
-            name="password"
-            type="password"
-            minLength={12}
-            autoComplete={register ? "new-password" : "current-password"}
-          />
-        </label>
-
-        {register && (
-          <small>At least 12 characters, up to 72 UTF-8 bytes.</small>
-        )}
-
-        {error && <p role="alert">{error}</p>}
-
-        <button disabled={busy}>
-          {busy ? "Please wait…" : register ? "Create account" : "Sign in"}
-        </button>
-
-        <Link to={register ? "/login" : "/register"}>
-          {register ? "Back to sign in" : "Create a student account"}
-        </Link>
-      </form>
-    </main>
+    <Card className="space-y-1.5">
+      <h1 className="text-xl font-semibold text-ink">{title}</h1>
+      <p className="text-sm text-muted">{subtitle}</p>
+    </Card>
   );
 }
 
-function Workspace() {
-  const { user, setUser } = useContext(Auth);
+function AppRoutes() {
+  const { user, redirectTo } = useAuth();
 
-  const { run, busy, error } = useAction();
+  if (!user) {
+    return (
+      <Routes>
+        <Route path="/login" element={<AuthPage key="login" mode="login" />} />
+        <Route
+          path="/register"
+          element={<AuthPage key="register" mode="register" />}
+        />
+        <Route path="*" element={<Navigate replace to="/login" />} />
+      </Routes>
+    );
+  }
 
-  const admin = user.role === "ADMIN";
-
-  const home = admin ? "/admin" : "/student";
+  const isProfessor = user.role === "ADMIN";
+  const home = redirectTo || (isProfessor ? "/admin" : "/student");
 
   return (
-    <>
-      <header>
-        <div className="wrap row">
-          <Brand />
-
-          <nav className="actions">
-            <NavLink to={home} end>
-              Assignments
-            </NavLink>
-
-            {!admin && <NavLink to="/student/group">My group</NavLink>}
-          </nav>
-
-          <div className="actions">
-            <span className="hidden sm:block">{user.name}</span>
-
-            <button
-              className="light"
-              disabled={busy}
-              aria-label="Sign out"
-              onClick={() =>
-                run(async () => {
-                  await api.post("/auth/logout");
-                  setUser(null);
-                })
+    <Layout>
+      <Routes>
+        {isProfessor ? (
+          <>
+            <Route
+              path="/admin"
+              element={
+                <WorkspacePlaceholder
+                  title="Professor Dashboard"
+                  subtitle="Course cards and analytics are wired in Phase 4.4."
+                />
               }
-            >
-              <LogOut size={17} />
-            </button>
-          </div>
-        </div>
-      </header>
-
-      <main className="wrap grid gap-5 py-8">
-        {error && <p role="alert">{error}</p>}
-
-        <Routes>
-          {admin ? (
-            <>
-              <Route path="/admin" element={<Admin />} />
-
-              <Route path="/admin/assignments/:id" element={<Report />} />
-            </>
-          ) : (
-            <>
-              <Route path="/student" element={<Student />} />
-
-              <Route path="/student/group" element={<Group />} />
-            </>
-          )}
-
-          <Route path="*" element={<Navigate replace to={home} />} />
-        </Routes>
-      </main>
-    </>
+            />
+            <Route
+              path="/admin/courses/:courseId"
+              element={
+                <WorkspacePlaceholder
+                  title="Course Management"
+                  subtitle="Course assignments, enrollment, and groups are wired in Phase 4.4."
+                />
+              }
+            />
+            <Route
+              path="/admin/assignments/:id"
+              element={
+                <WorkspacePlaceholder
+                  title="Submission Monitoring"
+                  subtitle="Filtered report view is wired in Phase 5.2."
+                />
+              }
+            />
+          </>
+        ) : (
+          <>
+            <Route
+              path="/student"
+              element={
+                <WorkspacePlaceholder
+                  title="Student Dashboard"
+                  subtitle="Enrolled courses grid and join-by-code flow are wired in Phase 4.3."
+                />
+              }
+            />
+            <Route
+              path="/student/courses/:courseId"
+              element={
+                <WorkspacePlaceholder
+                  title="Course Workspace"
+                  subtitle="Course assignments and group panel are wired in Phase 4.3."
+                />
+              }
+            />
+            <Route
+              path="/student/assignments/:id"
+              element={
+                <WorkspacePlaceholder
+                  title="Assignment Details"
+                  subtitle="Submission & leader acknowledgment page is wired in Phase 5.1."
+                />
+              }
+            />
+          </>
+        )}
+        <Route path="*" element={<Navigate replace to={home} />} />
+      </Routes>
+    </Layout>
   );
 }
 
 export default function App() {
-  const [user, setUser] = useState(undefined);
-  const [notice, setNotice] = useState("");
-  const [failure, setFailure] = useState("");
-
-  useEffect(() => {
-    const controller = new AbortController();
-
-    const interceptor = api.interceptors.response.use(
-      (response) => response,
-
-      (e) => {
-        if (
-          e.response?.status === 401 &&
-          !["/auth/login", "/auth/me"].includes(e.config?.url)
-        ) {
-          setNotice("Session expired. Please sign in again.");
-
-          setUser(null);
-        }
-
-        return Promise.reject(e);
-      },
-    );
-
-    api
-      .get("/auth/me", {
-        signal: controller.signal,
-      })
-      .then((response) => {
-        if (!controller.signal.aborted) {
-          setUser(response.data.user);
-        }
-      })
-      .catch((e) => {
-        if (controller.signal.aborted) return;
-
-        if (e.response?.status === 401) {
-          setUser(null);
-        } else {
-          setFailure(message(e));
-        }
-      });
-
-    return () => {
-      controller.abort();
-
-      api.interceptors.response.eject(interceptor);
-    };
-  }, []);
-
-  useEffect(() => {
-    if (user) setNotice("");
-  }, [user]);
-
-  if (failure) {
-    return (
-      <section>
-        <p role="alert">{failure}</p>
-
-        <button onClick={() => location.reload()}>Retry</button>
-      </section>
-    );
-  }
-
-  if (user === undefined) {
-    return (
-      <main className="min-h-dvh flex items-center justify-center bg-slate-50 px-6">
-        <div
-          className="flex flex-col items-center text-center gap-4"
-          role="status"
-          aria-live="polite"
-        >
-          <Brand />
-
-          <div
-            className="h-9 w-9 animate-spin rounded-full border-4 border-slate-200 border-t-teal-600"
-            aria-hidden="true"
-          />
-
-          <h2 className="text-xl font-semibold text-slate-800">
-            Preparing your workspace
-          </h2>
-
-          <p className="max-w-sm text-sm leading-6 text-slate-500">
-            The server may take 30–60 seconds to wake up after a period of
-            inactivity. Please wait while we connect.
-          </p>
-        </div>
-      </main>
-    );
-  }
-
   return (
-    <Auth.Provider value={{ user, setUser, notice }}>
-      {user ? (
-        <Workspace />
-      ) : (
-        <Routes>
-          <Route path="/login" element={<SignIn key="login" />} />
-
-          <Route
-            path="/register"
-            element={<SignIn key="register" register />}
-          />
-
-          <Route path="*" element={<Navigate replace to="/login" />} />
-        </Routes>
-      )}
-    </Auth.Provider>
+    <ToastProvider>
+      <AuthProvider>
+        <AppRoutes />
+      </AuthProvider>
+    </ToastProvider>
   );
 }
