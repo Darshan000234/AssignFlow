@@ -4,7 +4,7 @@ import { env } from "./env.js";
 
 const adapter = new PrismaPg({
   connectionString: env.DATABASE_URL,
-  connectionTimeoutMillis: 3000,
+  connectionTimeoutMillis: 10000,
   statement_timeout: 3000,
 });
 
