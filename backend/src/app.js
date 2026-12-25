@@ -2,6 +2,7 @@ import express from "express";
 import helmet from "helmet";
 import cookieParser from "cookie-parser";
 
+import { env } from "./config/env.js";
 import { prisma } from "./config/prisma.js";
 
 import authRoutes from "./modules/auth/auth.routes.js";
@@ -18,6 +19,11 @@ import {
 } from "./middleware/errorHandler.js";
 
 const app = express();
+
+// Trust the first proxy hop in production (Render/Vercel) so req.ip is accurate.
+if (env.NODE_ENV === "production") {
+  app.set("trust proxy", 1);
+}
 
 app.use(helmet());
 
