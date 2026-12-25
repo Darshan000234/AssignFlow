@@ -3,6 +3,8 @@ import { AuthProvider, useAuth } from "./context/AuthContext";
 import { ToastProvider, Card } from "./components/ui";
 import { Layout } from "./components/Layout";
 import { AuthPage } from "./pages/AuthPage";
+import { StudentDashboard } from "./pages/StudentDashboard";
+import { StudentCourse } from "./pages/StudentCourse";
 
 // Temporary clean placeholders replaced in Phases 4.3, 4.4, 5.1, and 5.2.
 function WorkspacePlaceholder({ title, subtitle }) {
@@ -68,23 +70,10 @@ function AppRoutes() {
           </>
         ) : (
           <>
-            <Route
-              path="/student"
-              element={
-                <WorkspacePlaceholder
-                  title="Student Dashboard"
-                  subtitle="Enrolled courses grid and join-by-code flow are wired in Phase 4.3."
-                />
-              }
-            />
+            <Route path="/student" element={<StudentDashboard />} />
             <Route
               path="/student/courses/:courseId"
-              element={
-                <WorkspacePlaceholder
-                  title="Course Workspace"
-                  subtitle="Course assignments and group panel are wired in Phase 4.3."
-                />
-              }
+              element={<StudentCourse />}
             />
             <Route
               path="/student/assignments/:id"
