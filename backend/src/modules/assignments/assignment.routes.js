@@ -1,4 +1,5 @@
 import { Router } from "express";
+import { z } from "zod";
 
 import {
   requireAuth,
@@ -7,11 +8,12 @@ import {
 
 import {
   assignmentId,
+  courseId,
+  listQuery,
   createBody,
   editBody,
   parse,
 } from "./assignment.validation.js";
-import { z } from "zod";
 
 import {
   confirmSubmission,
@@ -24,185 +26,81 @@ const router = Router();
 
 function noStore(req, res, next) {
   res.set("Cache-Control", "no-store");
-
   next();
 }
 
-const admin = [
-  noStore,
-  requireAuth,
-  authorize("ADMIN"),
-];
+const admin = [noStore, requireAuth, authorize("ADMIN")];
+const reader = [noStore, requireAuth, authorize("ADMIN", "STUDENT")];
+const student = [noStore, requireAuth, authorize("STUDENT")];
 
-const reader = [
-  noStore,
-  requireAuth,
-  authorize("ADMIN", "STUDENT"),
-];
+// Scoped to courses owned by the authenticated professor.
+router.get("/admin/groups", admin, async (req, res) => {
+  const groups = await service.listGroups(req.user.id);
+  res.json({ groups });
+});
 
-router.get(
-  "/admin/groups",
-  admin,
-  async (req, res) => {
-    const groups = await service.listGroups();
+router.get("/admin/courses/:courseId/groups", admin, async (req, res) => {
+  const id = parse(courseId, req.params.courseId);
+  const groups = await service.listCourseGroups(req.user.id, id);
+  res.json({ groups });
+});
 
-    res.json({
-      groups,
-    });
-  }
-);
+router.post("/admin/assignments", admin, async (req, res) => {
+  const data = parse(createBody, req.body);
+  const assignment = await service.createAssignment(req.user.id, data);
+  res.status(201).json({ assignment });
+});
 
-router.post(
-  "/admin/assignments",
-  admin,
-  async (req, res) => {
-    const data = parse(
-      createBody,
-      req.body
-    );
+router.patch("/admin/assignments/:id", admin, async (req, res) => {
+  const id = parse(assignmentId, req.params.id);
+  const changes = parse(editBody, req.body);
+  const assignment = await service.editAssignment(req.user.id, id, changes);
+  res.json({ assignment });
+});
 
-    const assignment =
-      await service.createAssignment(
-        req.user.id,
-        data
-      );
+router.delete("/admin/assignments/:id", admin, async (req, res) => {
+  const id = parse(assignmentId, req.params.id);
+  await service.deleteAssignment(req.user.id, id);
+  res.sendStatus(204);
+});
 
-    res.status(201).json({
-      assignment,
-    });
-  }
-);
+router.get("/assignments", reader, async (req, res) => {
+  const query = parse(listQuery, req.query);
+  const assignments = await service.listAssignments(
+    req.user,
+    query.courseId ?? null
+  );
+  res.json({ assignments });
+});
 
-router.patch(
-  "/admin/assignments/:id",
-  admin,
-  async (req, res) => {
-    const id = parse(
-      assignmentId,
-      req.params.id
-    );
-
-    const changes = parse(
-      editBody,
-      req.body
-    );
-
-    const assignment =
-      await service.editAssignment(
-        req.user.id,
-        id,
-        changes
-      );
-
-    res.json({
-      assignment,
-    });
-  }
-);
-
-router.get(
-  "/assignments",
-  reader,
-  async (req, res) => {
-    const assignments =
-      await service.listAssignments(
-        req.user
-      );
-
-    res.json({
-      assignments,
-    });
-  }
-);
-
-router.get(
-  "/assignments/:id",
-  reader,
-  async (req, res) => {
-    const id = parse(
-      assignmentId,
-      req.params.id
-    );
-
-    const assignment =
-      await service.getAssignment(
-        req.user,
-        id
-      );
-
-    res.json({
-      assignment,
-    });
-  }
-);
-
-const student = [
-  noStore,
-  requireAuth,
-  authorize("STUDENT"),
-];
+router.get("/assignments/:id", reader, async (req, res) => {
+  const id = parse(assignmentId, req.params.id);
+  const assignment = await service.getAssignment(req.user, id);
+  res.json({ assignment });
+});
 
 const confirmationBody = z.strictObject({
   confirmed: z.literal(true),
 });
 
-router.put(
-  "/assignments/:id/confirmation",
-  student,
-  async (req, res) => {
-    const id = parse(
-      assignmentId,
-      req.params.id
-    );
+router.put("/assignments/:id/confirmation", student, async (req, res) => {
+  const id = parse(assignmentId, req.params.id);
+  parse(confirmationBody, req.body);
 
-    parse(confirmationBody, req.body);
+  const { created, confirmation } = await confirmSubmission(req.user.id, id);
 
-    const {
-      created,
-      confirmation,
-    } = await confirmSubmission(
-      req.user.id,
-      id
-    );
+  res.status(created ? 201 : 200).json({ confirmation });
+});
 
-    res.status(created ? 201 : 200).json({
-      confirmation,
-    });
-  }
-);
+router.get("/admin/assignments/:id/report", admin, async (req, res) => {
+  const id = parse(assignmentId, req.params.id);
+  const report = await assignmentReport(req.user.id, id);
+  res.json({ report });
+});
 
-router.get(
-  "/admin/assignments/:id/report",
-  admin,
-  async (req, res) => {
-    const id = parse(
-      assignmentId,
-      req.params.id
-    );
-
-    const report = await assignmentReport(
-      req.user.id,
-      id
-    );
-
-    res.json({
-      report,
-    });
-  }
-);
-
-router.get(
-  "/groups/me/progress",
-  student,
-  async (req, res) => {
-    const progress = await groupProgress(
-      req.user.id
-    );
-
-    res.json({
-      progress,
-    });
-  }
-);
+router.get("/groups/me/progress", student, async (req, res) => {
+  const progress = await groupProgress(req.user.id);
+  res.json({ progress });
+});
 
 export default router;
