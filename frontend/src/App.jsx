@@ -5,6 +5,8 @@ import { Layout } from "./components/Layout";
 import { AuthPage } from "./pages/AuthPage";
 import { StudentDashboard } from "./pages/StudentDashboard";
 import { StudentCourse } from "./pages/StudentCourse";
+import { AdminDashboard } from "./pages/AdminDashboard";
+import { AdminCourse } from "./pages/AdminCourse";
 
 // Temporary clean placeholders replaced in Phases 4.3, 4.4, 5.1, and 5.2.
 function WorkspacePlaceholder({ title, subtitle }) {
@@ -40,26 +42,9 @@ function AppRoutes() {
       <Routes>
         {isProfessor ? (
           <>
-            <Route
-              path="/admin"
-              element={
-                <WorkspacePlaceholder
-                  title="Professor Dashboard"
-                  subtitle="Course cards and analytics are wired in Phase 4.4."
-                />
-              }
-            />
-            <Route
-              path="/admin/courses/:courseId"
-              element={
-                <WorkspacePlaceholder
-                  title="Course Management"
-                  subtitle="Course assignments, enrollment, and groups are wired in Phase 4.4."
-                />
-              }
-            />
-            <Route
-              path="/admin/assignments/:id"
+            <Route path="/admin" element={<AdminDashboard />} />
+            <Route path="/admin/courses/:courseId" element={<AdminCourse />} />
+            <Route path="/admin/assignments/:id"
               element={
                 <WorkspacePlaceholder
                   title="Submission Monitoring"

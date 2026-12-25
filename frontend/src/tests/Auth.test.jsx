@@ -131,7 +131,15 @@ test("register validates fields inline, rejects UTF-8 overflow, toggles password
 }, 15000);
 
 test("professor login redirects straight to /admin and displays Professor role", async () => {
-  mockUnauthenticated();
+  vi.spyOn(api, "get").mockImplementation(async (path) => {
+    if (path === "/auth/me") {
+      throw { response: { status: 401 } };
+    }
+    if (path === "/admin/courses") {
+      return { data: { courses: [] } };
+    }
+    throw new Error(`Unexpected GET ${path}`);
+  });
   vi.spyOn(api, "post").mockResolvedValue({
     data: {
       user: {
@@ -159,7 +167,9 @@ test("professor login redirects straight to /admin and displays Professor role",
   await userEvent.type(screen.getByLabelText("Password"), "ProfessorPass-1");
   await userEvent.click(screen.getByRole("button", { name: "Sign in" }));
 
-  expect(await screen.findByText("Professor Dashboard")).toBeVisible();
+    expect(
+    await screen.findByRole("heading", { name: "Courses taught" })
+  ).toBeVisible();
   expect(screen.getAllByText("Professor").length).toBeGreaterThanOrEqual(1);
 });
 
