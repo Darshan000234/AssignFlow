@@ -212,8 +212,10 @@ const confirm = (user, id, body = { confirmed: true }) =>
 const remove = (user, id) =>
   user.agent.delete(`/api/admin/assignments/${id}`).set("Origin", origin);
 
-const report = (user, id) =>
-  user.agent.get(`/api/admin/assignments/${id}/report`);
+const report = (user, id, status = null) =>
+  user.agent.get(
+    `/api/admin/assignments/${id}/report${status ? `?status=${status}` : ""}`,
+  );
 
 const progress = (user, targetCourseId = courseId) =>
   user.agent.get(`/api/courses/${targetCourseId}/groups/me/progress`);
@@ -238,10 +240,7 @@ it("rejects unauthorized confirmation, reporting, and progress requests", async 
 });
 
 it("stores one timestamp across concurrent individual confirmations and retries", async () => {
-  const results = await Promise.all([
-    confirm(c, shared),
-    confirm(c, shared),
-  ]);
+  const results = await Promise.all([confirm(c, shared), confirm(c, shared)]);
 
   expect(results.map((r) => r.status).sort()).toEqual([200, 201]);
   expect(results[0].body).toEqual(results[1].body);
@@ -269,10 +268,10 @@ it("rejects non-leader acknowledgment on GROUP assignments with 403 LEADER_ONLY"
   expect(
     await prisma.groupAcknowledgment.count({
       where: { assignmentId: groupAlpha },
-    })
+    }),
   ).toBe(0);
   expect(
-    await prisma.confirmation.count({ where: { assignmentId: groupAlpha } })
+    await prisma.confirmation.count({ where: { assignmentId: groupAlpha } }),
   ).toBe(0);
 });
 
@@ -284,7 +283,7 @@ it("acknowledges atomically as leader, reflects across members, stays isolated, 
   ]);
   expect(results.map((r) => r.status).sort()).toEqual([200, 201]);
   expect(results[0].body.confirmation.confirmedAt).toBe(
-    results[1].body.confirmation.confirmedAt
+    results[1].body.confirmation.confirmedAt,
   );
   expect(results[0].body.confirmation).toMatchObject({
     status: "ACKNOWLEDGED",
@@ -293,7 +292,7 @@ it("acknowledges atomically as leader, reflects across members, stays isolated, 
 
   // Zero fake individual Confirmation rows created.
   expect(
-    await prisma.confirmation.count({ where: { assignmentId: groupBoth } })
+    await prisma.confirmation.count({ where: { assignmentId: groupBoth } }),
   ).toBe(0);
 
   // Member b sees ACKNOWLEDGED immediately (joined before ack).
@@ -343,10 +342,10 @@ it("acknowledges atomically as leader, reflects across members, stays isolated, 
   expect(alphaGroup.acknowledgedBy.id).toBe(a.id);
   expect(
     alphaGroup.students.find((s) => s.id === lateJoiner.id)
-      .joinedAfterAcknowledgment
+      .joinedAfterAcknowledgment,
   ).toBe(true);
   expect(
-    alphaGroup.students.find((s) => s.id === b.id).joinedAfterAcknowledgment
+    alphaGroup.students.find((s) => s.id === b.id).joinedAfterAcknowledgment,
   ).toBe(false);
 });
 
@@ -435,8 +434,66 @@ it("returns null progress for ungrouped students and accurate per-course group p
   expect(body.progress.group.id).toBe(alpha.id);
   expect(body.progress.group.isLeader).toBe(true);
   expect(
-    body.progress.assignments.some((t) => t.id === groupBoth && t.isAcknowledged)
+    body.progress.assignments.some(
+      (t) => t.id === groupBoth && t.isAcknowledged,
+    ),
   ).toBe(true);
+});
+
+it("filters reports by status while keeping summary and group progress unfiltered", async () => {
+  // Individual task 'shared': a, b, c confirmed; guest ungrouped & pending.
+  const pending = await report(prof, shared, "pending").expect(200);
+  expect(pending.body.report.filter).toBe("PENDING");
+  expect(pending.body.report.matchedStudents).toBe(2);
+  expect(pending.body.report.groups).toHaveLength(1);
+  expect(pending.body.report.groups[0]).toMatchObject({
+    id: alpha.id,
+    confirmed: 2,
+    total: 3,
+    matchedCount: 1,
+  });
+  expect(pending.body.report.groups[0].students.map((s) => s.id)).toEqual([
+    lateJoiner.id,
+  ]);
+  expect(pending.body.report.ungrouped.map((s) => s.id)).toEqual([guest.id]);
+  expect(pending.body.report.summary).toMatchObject({
+    totalStudents: 5,
+    onTimeConfirmedStudents: 3,
+    confirmedStudents: 3,
+    pendingStudents: 2,
+  });
+
+  // Group task 'groupBoth': Alpha (3 members: a, b, lateJoiner) ACKNOWLEDGED, Beta (c) PENDING.
+  const acked = await report(prof, groupBoth, "ACKNOWLEDGED").expect(200);
+  expect(acked.body.report.filter).toBe("ACKNOWLEDGED");
+  expect(acked.body.report.groups).toHaveLength(1);
+  expect(acked.body.report.groups[0]).toMatchObject({
+    id: alpha.id,
+    status: "COMPLETE",
+    percent: 100,
+    matchedCount: 3,
+  });
+  expect(acked.body.report.summary).toMatchObject({
+    totalStudents: 4,
+    acknowledgedStudents: 3,
+    confirmedStudents: 3,
+    pendingStudents: 1,
+    totalGroups: 2,
+    completeGroups: 1,
+  });
+
+  // Filtering for an empty bucket preserves summary & returns zero rows.
+  const overdueEmpty = await report(prof, groupBoth, "OVERDUE").expect(200);
+  expect(overdueEmpty.body.report.matchedStudents).toBe(0);
+  expect(overdueEmpty.body.report.groups).toEqual([]);
+  expect(overdueEmpty.body.report.ungrouped).toEqual([]);
+  expect(overdueEmpty.body.report.summary.totalStudents).toBe(4);
+
+  // Invalid status values and unknown query keys return 400.
+  await report(prof, shared, "DONE").expect(400);
+  await prof.agent
+    .get(`/api/admin/assignments/${shared}/report?foo=bar`)
+    .expect(400);
 });
 
 it("treats a confirmation at exactly the deadline as on time", () => {

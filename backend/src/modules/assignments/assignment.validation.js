@@ -9,6 +9,19 @@ export const listQuery = z.strictObject({
   courseId: courseId.optional(),
 });
 
+export const reportStatus = z.enum([
+  "ALL",
+  "PENDING",
+  "CONFIRMED",
+  "ACKNOWLEDGED",
+  "LATE",
+  "OVERDUE",
+]);
+
+export const reportQuery = z.strictObject({
+  status: z.string().trim().toUpperCase().pipe(reportStatus).default("ALL"),
+});
+
 function validLink(value) {
   const url = URL.parse(value);
 
@@ -40,10 +53,7 @@ const fields = {
   dueAt: z.iso
     .datetime({ offset: true })
     .transform((value) => new Date(value))
-    .refine(
-      (date) => date.getTime() > Date.now(),
-      "Choose a future due date"
-    ),
+    .refine((date) => date.getTime() > Date.now(), "Choose a future due date"),
 
   oneDriveUrl: z
     .string()
@@ -67,7 +77,7 @@ export const createBody = z
   .refine(
     (data) =>
       data.submissionType === "GROUP" ? data.audience === "GROUPS" : true,
-    "GROUP assignments must target selected groups (audience: GROUPS)."
+    "GROUP assignments must target selected groups (audience: GROUPS).",
   )
 
   .refine(
@@ -75,12 +85,12 @@ export const createBody = z
       data.audience === "ALL"
         ? !data.groupIds.length
         : data.groupIds.length > 0,
-    "ALL requires no groups. GROUPS requires at least one group."
+    "ALL requires no groups. GROUPS requires at least one group.",
   )
 
   .refine(
     (data) => new Set(data.groupIds).size === data.groupIds.length,
-    "Duplicate group IDs are not allowed"
+    "Duplicate group IDs are not allowed",
   );
 
 export const editBody = z
@@ -88,7 +98,7 @@ export const editBody = z
   .partial()
   .refine(
     (data) => Object.keys(data).length > 0,
-    "Send at least one field to edit"
+    "Send at least one field to edit",
   );
 
 export function parse(schema, input) {
@@ -101,7 +111,7 @@ export function parse(schema, input) {
     throw new AppError(
       400,
       "INVALID_INPUT",
-      field ? `${field}: ${issue.message}` : issue.message
+      field ? `${field}: ${issue.message}` : issue.message,
     );
   }
 

@@ -1,15 +1,13 @@
 import { Router } from "express";
 import { z } from "zod";
 
-import {
-  requireAuth,
-  authorize,
-} from "../../middleware/auth.js";
+import { requireAuth, authorize } from "../../middleware/auth.js";
 
 import {
   assignmentId,
   courseId,
   listQuery,
+  reportQuery,
   createBody,
   editBody,
   parse,
@@ -68,7 +66,7 @@ router.get("/assignments", reader, async (req, res) => {
   const query = parse(listQuery, req.query);
   const assignments = await service.listAssignments(
     req.user,
-    query.courseId ?? null
+    query.courseId ?? null,
   );
   res.json({ assignments });
 });
@@ -94,14 +92,19 @@ router.put("/assignments/:id/confirmation", student, async (req, res) => {
 
 router.get("/admin/assignments/:id/report", admin, async (req, res) => {
   const id = parse(assignmentId, req.params.id);
-  const report = await assignmentReport(req.user.id, id);
+  const { status } = parse(reportQuery, req.query);
+  const report = await assignmentReport(req.user.id, id, status);
   res.json({ report });
 });
 
-router.get("/courses/:courseId/groups/me/progress", student, async (req, res) => {
-  const id = parse(courseId, req.params.courseId);
-  const progress = await groupProgress(req.user.id, id);
-  res.json({ progress });
-});
+router.get(
+  "/courses/:courseId/groups/me/progress",
+  student,
+  async (req, res) => {
+    const id = parse(courseId, req.params.courseId);
+    const progress = await groupProgress(req.user.id, id);
+    res.json({ progress });
+  },
+);
 
 export default router;

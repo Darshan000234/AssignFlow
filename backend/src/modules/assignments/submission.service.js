@@ -99,7 +99,7 @@ export function confirmSubmission(studentId, assignmentId) {
           throw new AppError(
             403,
             "LEADER_ONLY",
-            `Only your group leader (${membership.group.creator.name}) can acknowledge this submission.`
+            `Only your group leader (${membership.group.creator.name}) can acknowledge this submission.`,
           );
         }
 
@@ -176,11 +176,15 @@ export function confirmSubmission(studentId, assignmentId) {
         },
       };
     },
-    { isolationLevel: "ReadCommitted" }
+    { isolationLevel: "ReadCommitted" },
   );
 }
 
-export function assignmentReport(professorId, assignmentId) {
+export function assignmentReport(
+  professorId,
+  assignmentId,
+  statusFilter = "ALL",
+) {
   return prisma.$transaction(
     async (tx) => {
       const task = await tx.assignment.findFirst({
@@ -214,7 +218,7 @@ export function assignmentReport(professorId, assignmentId) {
       const { targets, groupAcknowledgments, ...assignment } = task;
       const targetGroupIds = targets.map((t) => t.groupId);
       const ackByGroup = new Map(
-        groupAcknowledgments.map((ack) => [ack.groupId, ack])
+        groupAcknowledgments.map((ack) => [ack.groupId, ack]),
       );
 
       const where = {
@@ -281,20 +285,24 @@ export function assignmentReport(professorId, assignmentId) {
         let joinedAfterAcknowledgment = false;
 
         if (task.submissionType === "GROUP") {
-          const ack = group ? ackByGroup.get(group.id) ?? null : null;
-          const base = submissionState(task.dueAt, ack?.confirmedAt ?? null, now);
+          const ack = group ? (ackByGroup.get(group.id) ?? null) : null;
+          const base = submissionState(
+            task.dueAt,
+            ack?.confirmedAt ?? null,
+            now,
+          );
           const status =
             base.status === "CONFIRMED" ? "ACKNOWLEDGED" : base.status;
           state = { status, confirmedAt: base.confirmedAt };
           acknowledgedBy = ack?.acknowledgedBy ?? null;
           joinedAfterAcknowledgment = Boolean(
-            ack && membership && membership.joinedAt > ack.confirmedAt
+            ack && membership && membership.joinedAt > ack.confirmedAt,
           );
         } else {
           state = submissionState(
             task.dueAt,
             confirmations[0]?.confirmedAt,
-            now
+            now,
           );
         }
 
@@ -349,14 +357,41 @@ export function assignmentReport(professorId, assignmentId) {
       const confirmedStudents =
         counts.CONFIRMED + counts.ACKNOWLEDGED + counts.LATE;
       const completeGroups = groups.filter(
-        (group) => group.status === "COMPLETE"
+        (group) => group.status === "COMPLETE",
       ).length;
+
+      const matches = (student) =>
+        statusFilter === "ALL" || student.status === statusFilter;
+
+      // Preserve each group's true unfiltered progress while narrowing displayed rows.
+      const filteredGroups =
+        statusFilter === "ALL"
+          ? groups
+          : groups
+              .map((group) => {
+                const students = group.students.filter(matches);
+                return students.length
+                  ? { ...group, students, matchedCount: students.length }
+                  : null;
+              })
+              .filter(Boolean);
+
+      const filteredUngrouped =
+        statusFilter === "ALL" ? ungrouped : ungrouped.filter(matches);
+
+      const matchedStudents =
+        filteredGroups.reduce((sum, g) => sum + g.students.length, 0) +
+        filteredUngrouped.length;
 
       return {
         assignment,
+        filter: statusFilter,
+        matchedStudents,
         summary: {
           totalStudents: roster.length,
           confirmedStudents,
+          onTimeConfirmedStudents: counts.CONFIRMED,
+          acknowledgedStudents: counts.ACKNOWLEDGED,
           lateStudents: counts.LATE,
           pendingStudents: counts.PENDING,
           overdueStudents: counts.OVERDUE,
@@ -366,11 +401,11 @@ export function assignmentReport(professorId, assignmentId) {
           completeGroups,
           groupPercent: percent(completeGroups, groups.length),
         },
-        groups,
-        ungrouped,
+        groups: filteredGroups,
+        ungrouped: filteredUngrouped,
       };
     },
-    { isolationLevel: "RepeatableRead" }
+    { isolationLevel: "RepeatableRead" },
   );
 }
 
@@ -456,14 +491,17 @@ export function groupProgress(studentId, courseId) {
           return {
             ...task,
             ...completion(confirmations.length, memberIds.length),
-            isAcknowledged: confirmations.length === memberIds.length && memberIds.length > 0,
+            isAcknowledged:
+              confirmations.length === memberIds.length && memberIds.length > 0,
             acknowledgedBy: null,
             isLate: false,
           };
-        }
+        },
       );
 
-      const complete = assignments.filter((a) => a.status === "COMPLETE").length;
+      const complete = assignments.filter(
+        (a) => a.status === "COMPLETE",
+      ).length;
 
       return {
         group: {
@@ -480,6 +518,6 @@ export function groupProgress(studentId, courseId) {
         assignments,
       };
     },
-    { isolationLevel: "RepeatableRead" }
+    { isolationLevel: "RepeatableRead" },
   );
 }
