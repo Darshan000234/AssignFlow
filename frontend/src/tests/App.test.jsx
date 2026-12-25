@@ -10,7 +10,7 @@ import { api } from "../api/client";
 
 import App from "../App";
 
-import { Confirm } from "../Student";
+import { ConfirmModal } from "../components/ConfirmModal";
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -116,9 +116,20 @@ test("cancel does not save a confirmation", async () => {
 
   vi.spyOn(api, "put").mockResolvedValue({});
 
-  render(<Confirm task={task} close={close} reload={vi.fn()} />);
+  render(
+    <ConfirmModal
+      title="Confirm submission"
+      description={task.title}
+      confirmLabel="Confirm submission"
+      onConfirm={() =>
+        api.put(`/assignments/${task.id}/confirmation`, { confirmed: true })
+      }
+      onCheckStatus={vi.fn()}
+      close={close}
+    />,
+  );
 
-  await userEvent.click(screen.getByText("Cancel"));
+  await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
 
   expect(close).toHaveBeenCalledOnce();
 
@@ -126,11 +137,23 @@ test("cancel does not save a confirmation", async () => {
 });
 
 test("a failed confirmation allows a status check without resending", async () => {
+  const close = vi.fn();
   const reload = vi.fn();
 
   vi.spyOn(api, "put").mockRejectedValue(new Error("Timeout"));
 
-  render(<Confirm task={task} close={vi.fn()} reload={reload} />);
+  render(
+    <ConfirmModal
+      title="Confirm submission"
+      description={task.title}
+      confirmLabel="Confirm submission"
+      onConfirm={() =>
+        api.put(`/assignments/${task.id}/confirmation`, { confirmed: true })
+      }
+      onCheckStatus={reload}
+      close={close}
+    />,
+  );
 
   await userEvent.click(
     screen.getByRole("button", {
@@ -144,7 +167,11 @@ test("a failed confirmation allows a status check without resending", async () =
 
   expect(await screen.findByRole("alert")).toHaveTextContent("Timeout");
 
-  await userEvent.click(screen.getByText("Check saved status"));
+  await userEvent.click(
+    screen.getByRole("button", { name: "Check saved status" }),
+  );
+
+  expect(close).toHaveBeenCalledOnce();
 
   expect(reload).toHaveBeenCalledOnce();
 
