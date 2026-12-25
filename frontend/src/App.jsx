@@ -1,22 +1,14 @@
-import { Navigate, Route, Routes } from "react-router-dom";
 import { AuthProvider, useAuth } from "./context/AuthContext";
-import { ToastProvider, Card } from "./components/ui";
+import { ToastProvider } from "./components/ui";
 import { Layout } from "./components/Layout";
 import { AuthPage } from "./pages/AuthPage";
 import { StudentDashboard } from "./pages/StudentDashboard";
 import { StudentCourse } from "./pages/StudentCourse";
+import { StudentAssignment } from "./pages/StudentAssignment";
 import { AdminDashboard } from "./pages/AdminDashboard";
 import { AdminCourse } from "./pages/AdminCourse";
-
-// Temporary clean placeholders replaced in Phases 4.3, 4.4, 5.1, and 5.2.
-function WorkspacePlaceholder({ title, subtitle }) {
-  return (
-    <Card className="space-y-1.5">
-      <h1 className="text-xl font-semibold text-ink">{title}</h1>
-      <p className="text-sm text-muted">{subtitle}</p>
-    </Card>
-  );
-}
+import { AdminReport } from "./pages/AdminReport";
+import { Navigate, Route, Routes } from "react-router-dom";
 
 function AppRoutes() {
   const { user, redirectTo } = useAuth();
@@ -44,14 +36,7 @@ function AppRoutes() {
           <>
             <Route path="/admin" element={<AdminDashboard />} />
             <Route path="/admin/courses/:courseId" element={<AdminCourse />} />
-            <Route path="/admin/assignments/:id"
-              element={
-                <WorkspacePlaceholder
-                  title="Submission Monitoring"
-                  subtitle="Filtered report view is wired in Phase 5.2."
-                />
-              }
-            />
+            <Route path="/admin/assignments/:id" element={<AdminReport />} />
           </>
         ) : (
           <>
@@ -62,12 +47,7 @@ function AppRoutes() {
             />
             <Route
               path="/student/assignments/:id"
-              element={
-                <WorkspacePlaceholder
-                  title="Assignment Details"
-                  subtitle="Submission & leader acknowledgment page is wired in Phase 5.1."
-                />
-              }
+              element={<StudentAssignment />}
             />
           </>
         )}

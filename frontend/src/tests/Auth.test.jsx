@@ -1,7 +1,7 @@
 import { afterEach, expect, test, vi } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { MemoryRouter } from "react-router-dom";
+import { MemoryRouter,useLocation  } from "react-router-dom";
 import { api } from "../api/client";
 import App from "../App";
 
@@ -9,6 +9,16 @@ afterEach(() => vi.restoreAllMocks());
 
 function mockUnauthenticated() {
   vi.spyOn(api, "get").mockRejectedValue({ response: { status: 401 } });
+}
+
+function LocationProbe() {
+  const location = useLocation();
+
+  return (
+    <span data-testid="current-location">
+      {location.pathname}
+    </span>
+  );
 }
 
 test("guest visiting /admin is redirected to login screen", async () => {
@@ -41,6 +51,7 @@ test("register validates fields inline, rejects UTF-8 overflow, toggles password
   render(
     <MemoryRouter initialEntries={["/register"]}>
       <App />
+      <LocationProbe />
     </MemoryRouter>,
   );
 
@@ -124,10 +135,10 @@ test("register validates fields inline, rejects UTF-8 overflow, toggles password
     "/student",
   );
 
-  expect(screen.getByRole("link", { name: "Courses" })).toHaveAttribute(
-    "aria-current",
-    "page",
-  );
+  await waitFor(() => {
+  expect(screen.getByTestId("current-location"))
+    .toHaveTextContent(/^\/student$/);
+});
 }, 15000);
 
 test("professor login redirects straight to /admin and displays Professor role", async () => {

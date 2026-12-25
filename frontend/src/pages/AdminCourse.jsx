@@ -8,6 +8,8 @@ import {
   KeyRound,
   Lock,
   Pencil,
+  Plus,
+  Trash2,
   RefreshCw,
   RotateCw,
   UserPlus,
@@ -17,6 +19,8 @@ import { api } from "../api/client";
 import { useAction } from "../hooks/useAction";
 import { useAsyncData } from "../hooks/useAsyncData";
 import { CourseModal } from "../components/CourseModal";
+import { AssignmentModal } from "../components/AssignmentModal";
+import { ConfirmModal } from "../components/ConfirmModal";
 import {
   Alert,
   Breadcrumbs,
@@ -128,7 +132,11 @@ function StudentsTab({ courseId, students, reload }) {
               />
             </Field>
           </div>
-          <Button type="submit" loading={busy} className="shrink-0 sm:mb-[22px]">
+          <Button
+            type="submit"
+            loading={busy}
+            className="shrink-0 sm:mb-[22px]"
+          >
             <UserPlus size={15} aria-hidden="true" />
             {busy ? "Enrolling…" : "Enroll student"}
           </Button>
@@ -233,21 +241,26 @@ function GroupsTab({ groups }) {
 export function AdminCourse() {
   const { courseId } = useParams();
   const [tab, setTab] = useState("assignments");
+  const { notify } = useToast();
   const [editOpen, setEditOpen] = useState(false);
   const [rotateOpen, setRotateOpen] = useState(false);
+  const [assignmentDraft, setAssignmentDraft] = useState(null);
+  const [deleteTarget, setDeleteTarget] = useState(null);
 
   const { data, error, loading, refreshing, reload } = useAsyncData(
     async (signal) => {
       const res = await api.get(`/admin/courses/${courseId}`, { signal });
       return res.data;
     },
-    [courseId]
+    [courseId],
   );
 
   if (loading) {
     return (
       <div className="space-y-5">
-        <Breadcrumbs items={[{ label: "Courses", to: "/admin" }, { label: "Loading…" }]} />
+        <Breadcrumbs
+          items={[{ label: "Courses", to: "/admin" }, { label: "Loading…" }]}
+        />
         <CardSkeletonGrid count={3} />
       </div>
     );
@@ -256,7 +269,9 @@ export function AdminCourse() {
   if (error && !data) {
     return (
       <div className="space-y-4">
-        <Breadcrumbs items={[{ label: "Courses", to: "/admin" }, { label: "Unavailable" }]} />
+        <Breadcrumbs
+          items={[{ label: "Courses", to: "/admin" }, { label: "Unavailable" }]}
+        />
         <Alert variant="error" title="Could not open course">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span>{error}</span>
@@ -281,10 +296,7 @@ export function AdminCourse() {
     <div className="animate-fade-in space-y-6">
       <div>
         <Breadcrumbs
-          items={[
-            { label: "Courses", to: "/admin" },
-            { label: course.code },
-          ]}
+          items={[{ label: "Courses", to: "/admin" }, { label: course.code }]}
         />
 
         <div className="flex flex-wrap items-start justify-between gap-4">
@@ -386,7 +398,7 @@ export function AdminCourse() {
                 "-mb-px inline-flex cursor-pointer items-center gap-2 border-b-2 px-4 py-2.5 text-sm font-medium transition-colors",
                 active
                   ? "border-brand text-brand"
-                  : "border-transparent text-muted hover:text-ink"
+                  : "border-transparent text-muted hover:text-ink",
               )}
             >
               {item.label}
@@ -395,7 +407,7 @@ export function AdminCourse() {
                   "rounded-full px-2 py-0.5 text-[11px] font-semibold tabular-nums",
                   active
                     ? "bg-brand-soft text-brand"
-                    : "bg-slate-100 text-muted"
+                    : "bg-slate-100 text-muted",
                 )}
               >
                 {item.count}
@@ -408,11 +420,22 @@ export function AdminCourse() {
       {/* Tab content */}
       {tab === "assignments" && (
         <section aria-label="Course assignments" className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="text-xs text-muted">
+              Assignments with existing confirmations or acknowledgments are
+              locked from deletion.
+            </p>
+            <Button size="sm" onClick={() => setAssignmentDraft({})}>
+              <Plus size={15} aria-hidden="true" />
+              New assignment
+            </Button>
+          </div>
+
           {assignments.length === 0 ? (
             <EmptyState
               icon={FileText}
               title="No assignments published yet"
-              description="Assignment creation, editing, and safe deletion are added in the next step."
+              description="Create your first individual or group assignment for this course."
             />
           ) : (
             <div className="space-y-3">
@@ -481,13 +504,38 @@ export function AdminCourse() {
                         <ExternalLink size={12} aria-hidden="true" />
                       </a>
 
-                      <Link
-                        to={`/admin/assignments/${assignment.id}`}
-                        className="inline-flex items-center gap-1.5 rounded-lg bg-brand px-3.5 py-1.5 text-xs font-medium text-white shadow-xs transition-colors hover:bg-brand-hover"
-                      >
-                        <ChartColumn size={13} aria-hidden="true" />
-                        View report
-                      </Link>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <Button
+                          variant="secondary"
+                          size="sm"
+                          onClick={() => setAssignmentDraft(assignment)}
+                        >
+                          <Pencil size={13} aria-hidden="true" />
+                          Edit
+                        </Button>
+                        <Button
+                          variant="dangerSoft"
+                          size="sm"
+                          disabled={assignment.hasActivity}
+                          aria-label={`Delete ${assignment.title}`}
+                          title={
+                            assignment.hasActivity
+                              ? "Cannot delete: students or groups have already submitted."
+                              : "Delete assignment"
+                          }
+                          onClick={() => setDeleteTarget(assignment)}
+                        >
+                          <Trash2 size={13} aria-hidden="true" />
+                          Delete
+                        </Button>
+                        <Link
+                          to={`/admin/assignments/${assignment.id}`}
+                          className="inline-flex items-center gap-1.5 rounded-lg bg-brand px-3.5 py-1.5 text-xs font-medium text-white shadow-xs transition-colors hover:bg-brand-hover"
+                        >
+                          <ChartColumn size={13} aria-hidden="true" />
+                          View report
+                        </Link>
+                      </div>
                     </div>
                   </Card>
                 );
@@ -498,11 +546,7 @@ export function AdminCourse() {
       )}
 
       {tab === "students" && (
-        <StudentsTab
-          courseId={course.id}
-          students={students}
-          reload={reload}
-        />
+        <StudentsTab courseId={course.id} students={students} reload={reload} />
       )}
 
       {tab === "groups" && <GroupsTab groups={groups} />}
@@ -520,6 +564,33 @@ export function AdminCourse() {
           course={course}
           close={() => setRotateOpen(false)}
           onRotated={reload}
+        />
+      )}
+
+      {assignmentDraft && (
+        <AssignmentModal
+          course={course}
+          assignment={assignmentDraft.id ? assignmentDraft : null}
+          groups={groups}
+          close={() => setAssignmentDraft(null)}
+          onSaved={reload}
+        />
+      )}
+
+      {deleteTarget && (
+        <ConfirmModal
+          title="Delete assignment?"
+          description={deleteTarget.title}
+          confirmLabel="Delete assignment"
+          confirmVariant="danger"
+          warning="Only assignments with zero student confirmations or group acknowledgments can be deleted. This action cannot be undone."
+          onConfirm={async () => {
+            await api.delete(`/admin/assignments/${deleteTarget.id}`);
+            notify(`Deleted "${deleteTarget.title}"`);
+            reload();
+          }}
+          onCheckStatus={reload}
+          close={() => setDeleteTarget(null)}
         />
       )}
     </div>
