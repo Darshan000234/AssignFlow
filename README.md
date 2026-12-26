@@ -1,535 +1,489 @@
 # AssignFlow
 
-AssignFlow is a role-based student, group and assignment management
-application built for the Joineazy Full Stack Intern technical assessment.
+AssignFlow is a full-stack academic coursework, group coordination, and submission-tracking application built for the Joineazy Full Stack Developer Internship (Round 2).
 
-Students can create groups, invite classmates, access assignment
-submission links and confirm submissions. Professors can publish
-assignments and monitor student and group completion.
+Professors create courses, enroll students (by email or join code), publish individual or group assignments linked to external OneDrive folders, and monitor live submission progress with status filters. Students enroll in courses, form course-scoped teams, invite classmates, and record individual confirmations or leader-verified group acknowledgments.
 
-## Live demonstration
+## Links
 
-- Application: (https://assign-flow-nine.vercel.app/login)
-- Demo video: (https://drive.google.com/file/d/1byjPHtnWGDxbBaBTozbL4IA0NLvwVbB3/view?usp=drive_link)
-- Repository: https://github.com/Darshan000234/AssignFlow
+- **Live application:** https://assign-flow-nine.vercel.app/login
+- **GitHub repository:** https://github.com/Darshan000234/AssignFlow
+- **Round 2 demo video:** [Watch the Round 2 demo](https://drive.google.com/file/d/1i2hzWWf9Yq6AjeqxAckpThWKIf_PUWKU/view?usp=sharing)
+
+> **Evaluator access:** Register a new student account or use the demo credentials provided in the submission PDF. The first request may take longer while the hosted backend and database wake up.
+
+---
+
+## Engineering Highlights
+
+- 83 automated tests (6 backend unit, 55 database integration, 22 frontend) and 9 live end-to-end scenarios reported passing.
+- Course-scoped authorization and database-enforced group membership constraints.
+- Transactional row locking for submission and deletion races, with idempotent acknowledgments.
+- Separate individual and group submission workflows, including late-joiner detection.
+
+---
+
+## Problem Statement
+
+Course teams frequently upload deliverables to shared external folders (such as OneDrive or SharePoint) without a reliable record of who has actually submitted, which groups are complete, or who joined a team after an acknowledgment was recorded. AssignFlow separates **external file upload** from **authoritative submission acknowledgment** so students and professors share a single, course-scoped source of truth.
+
+---
+
+## Screenshots
+
+| View | Screenshot |
+|---|---|
+| Login & registration | ![Auth screen](docs/screenshots/01-login-register.png) |
+| Student dashboard | ![Student dashboard](docs/screenshots/02-student-dashboard.png) |
+| Student course workspace | ![Student course workspace](docs/screenshots/03-student-course.png) |
+| Individual assignment confirmation | ![Individual assignment](docs/screenshots/04-individual-assignment.png) |
+| Group leader two-step acknowledgment | ![Group leader ack](docs/screenshots/05-group-leader-ack.png) |
+| Late-joiner acknowledgment warning | ![Late joiner view](docs/screenshots/06-late-joiner-view.png) |
+| Professor dashboard & analytics | ![Professor dashboard](docs/screenshots/07-professor-dashboard.png) |
+| Professor course & assignment modal | ![Professor assignment modal](docs/screenshots/08-professor-assignment-management.png) |
+| Professor report & status filters | ![Professor report](docs/screenshots/09-professor-report-filters.png) |
+| Mobile responsive layout (`375px`) | ![Mobile layout](docs/screenshots/10-mobile-student-group.png) |
+
+---
+
+## Round 1 to Round 2 Improvements
+
+| Area | Round 1 | Round 2 |
+|---|---|---|
+| **Domain model** | Global groups and global assignments (no courses) | Normalized `Course`, `Enrollment`, course-scoped `StudyGroup`/`Membership`, `SubmissionType` (`INDIVIDUAL` / `GROUP`), and `GroupAcknowledgment` |
+| **Accountability** | Individual confirmations only | Explicit `GROUP` assignments where only the Group Leader can acknowledge, reflected across all group members with zero fabricated individual rows |
+| **Late joiners** | Not tracked | Detected dynamically when `Membership.joinedAt > GroupAcknowledgment.confirmedAt` and flagged in both student and professor views |
+| **Onboarding** | Registration redirected to login; no course join | Auto-login on student registration, empty-state guidance, professor email enrollment, and rotatable 8-character CSPRNG course join codes |
+| **Professor CRUD** | Create and edit assignments only | Course creation and editing + assignment create, edit (preserving unchanged overdue deadlines), and guarded delete (`409 ASSIGNMENT_HAS_ACTIVITY`) |
+| **Reporting** | Unfiltered report view | Live status filtering (`ALL`, `PENDING`, `CONFIRMED`, `ACKNOWLEDGED`, `LATE`, `OVERDUE`) while keeping KPIs and group completion unfiltered |
+| **Auth hardening** | Session cookies and origin checks | Adds lightweight in-memory rate limiting on auth routes and explicit `roleLabel`/`redirectTo` session responses |
+| **UI/UX** | Basic prototype CSS and legacy views | Complete Light Academic SaaS redesign in Tailwind CSS v4 (Inter font, KPI grids, progress bars, semantic icon badges, skeletons, toasts, responsive layouts, accessible modals) |
+| **Testing** | 47 automated tests | 83 automated tests (6 unit, 55 DB integration, 22 frontend) covering constraints, races, RBAC, and UI flows |
+
+---
 
 ## Features
 
 ### Students
-
-- Registration and login
-- Group creation and membership
-- Invitations through student email or ID
-- Invitation acceptance and rejection
-- Assignment visibility based on audience
-- External OneDrive submission links
-- Two-step submission confirmation
-- Individual submission tracking
-- Group completion progress
+- Self-registration (auto-login, student role only, 12-character / 72-byte UTF-8 password validation) and login/logout.
+- Responsive **My courses** dashboard with real KPIs (`Enrolled courses`, `Pending work`, `Completed`, `Overdue`) and join-by-code onboarding.
+- Course-scoped **Group management**: create one group per course, invite enrolled classmates by email or copyable Student ID, and accept or decline invitations.
+- Dedicated assignment detail view displaying instructions, deadline, relative urgency, `submissionType`, `audience`, external OneDrive link, and progress bar.
+- Two-step confirmation modal with loading lock, error recovery (`Check saved status` without duplicate sends), and subtle completion feedback respecting `prefers-reduced-motion`.
+- Read-only status with clear leader notice for non-leader group members, plus explicit amber warnings for late joiners.
 
 ### Professors
+- Responsive **Courses taught** dashboard with real slot analytics (`StackedProgressBar`: on time, late, pending, overdue) and student counts.
+- Course creation, editing, student roster enrollment by email, group inspection, and confirmable join-code rotation.
+- Assignment creation, editing (only modified fields sent via `PATCH`), and guarded deletion (blocked when confirmations or acknowledgments exist).
+- Creating a `GROUP` assignment automatically enforces `audience: GROUPS` and scopes selectable groups to that course.
+- Assignment monitoring report separating **individual student coverage** from **group submission slots**, displaying acknowledgment actor/timestamp, late-joiner flags, and status filter chips that preserve unfiltered summary KPIs.
 
-- Assignment creation and editing
-- Assignment distribution to all students or selected groups
-- Student-level confirmation reports
-- Group-level completion reports
-- Pending, overdue and late submission analytics
+---
 
-## Technology stack
+## Individual vs Group Assignment Workflows
 
-| Layer | Technology |
+- **`INDIVIDUAL` assignments** (`audience: ALL` or `GROUPS`): every eligible student submits their own `Confirmation` record. Progress counts 1 slot per eligible student.
+- **`GROUP` assignments** (`audience: GROUPS` enforced in both UI and backend): only the group creator (`Group Leader`) may acknowledge submission. One `GroupAcknowledgment` row keyed by `(assignmentId, groupId)` is the authoritative source of truth — **no individual `Confirmation` rows are fabricated for teammates**.
+- **Reflection & isolation:** Leader acknowledgment is reflected in subsequent status reads for members of that group only, leaving unrelated groups, assignments, and courses untouched.
+- **Late joiners:** Students who join a group after `GroupAcknowledgment.confirmedAt` see the completed group status alongside an explicit `Joined after acknowledgment` notice stating it does not record a personal submission from them.
+- **Late vs Overdue:** Records submitted after `dueAt` are marked `LATE` (amber), count toward completion, and remain flagged for professors. Unsubmitted past-due tasks are marked `OVERDUE` (red).
+
+---
+
+## UI/UX Design Rationale
+
+AssignFlow follows a clean **Light Academic SaaS** design language inspired by Linear and Notion, chosen to keep dense coursework data calm, scannable, and distraction-free:
+
+- **Color tokens** (`frontend/src/index.css`): Indigo `#4F46E5` primary actions, `#F8FAFC` canvas, `#FFFFFF` cards, `#0F172A` primary text, `#64748B` secondary text, `#E2E8F0` hairline borders, `#10B981` success, `#F59E0B` warning/late, `#DC2626` overdue/danger.
+- **Accessible status signaling:** Every badge pairs an icon and text label with color — status is never communicated by color alone. `LATE` uses amber to stay visually distinct from red `OVERDUE`.
+- **Typography & motion:** Inter font with `tabular-nums` for deadlines, percentages, and counts; subtle fade/pop/toast animations wrapped with `prefers-reduced-motion: reduce`.
+- **Responsive layout:** Mobile-first grids tested at `375px`, `768px`, and `1440px` with collapsible mobile navigation, tabbed course sections on narrow screens, and `min-w-0` grid constraints to prevent horizontal overflow.
+- **No fabricated stats:** Every KPI, progress bar, and report count is computed from live PostgreSQL records.
+
+---
+
+## Technology Stack
+
+| Layer | Technology (from `package.json`) |
 |---|---|
-| Frontend | React, Vite, Tailwind CSS |
-| Routing | React Router |
-| HTTP client | Axios |
-| Backend | Node.js, Express |
-| Database | PostgreSQL |
-| ORM | Prisma |
-| Authentication | JWT with HTTP-only cookies |
-| Validation | Zod |
-| Testing | Vitest, Supertest, React Testing Library |
-| Containers | Docker and Docker Compose |
-| Deployment | Vercel, Render and Neon |
+| Frontend | React `^19.3.1`, React Router `^7.18.8`, Tailwind CSS `^4.3.5` (`@tailwindcss/vite`), Axios `^1.22.0`, Lucide React `^1.94.0`, Vite `^8.4.5` |
+| Backend | Node.js `>=24 <25`, Express `^5.3.0`, Zod `^4.6.7`, bcrypt `^6.0.0`, jsonwebtoken `^9.0.3`, cookie-parser `^1.4.7`, helmet `^8.3.1`, dotenv `^17.4.2` |
+| Database & ORM | PostgreSQL `17-bookworm` (Docker local) / Neon PostgreSQL (prod), Prisma `^7.10.1` (`@prisma/adapter-pg`, `pg` `^8.23.1`) |
+| Testing | Vitest `^4.1.12`, Supertest `^7.3.2`, React Testing Library `^16.3.3`, `@testing-library/user-event` `^14.6.15`, jsdom `^28.1.0` |
+| Deployment | Vercel (frontend + `/api` rewrite), Render (Docker backend), Neon (PostgreSQL) |
+
+---
 
 ## Architecture
 
 ```mermaid
 flowchart TD
-    A[React Client] --> B[API Proxy]
-    B --> C[Express Routes]
-    C --> D[Authentication and Authorization]
-    D --> E[Application Services]
-    E --> F[Prisma ORM]
-    F --> G[(PostgreSQL)]
-    A --> H[External OneDrive Submission]
+    UI[React SPA - Vite / Vercel] --> Proxy["/api Proxy (Vite dev / Vercel prod)"]
+    Proxy --> Express[Express 5 API - Render Docker]
+    Express --> MW["Helmet, Cookie Parser, Origin Check, Rate Limit"]
+    MW --> Auth["JWT Cookie Auth & Role Checks"]
+    Auth --> Services["Course, Group, Assignment & Submission Services"]
+    Services --> Prisma["Prisma 7 ORM (@prisma/adapter-pg)"]
+    Prisma --> PG[(PostgreSQL - Docker / Neon)]
+    UI -. external upload .-> OD[OneDrive / SharePoint]
 ```
 
-The frontend sends requests through the `/api` path.
+### Frontend Component Structure
 
-Vite proxies API requests during development. Vercel forwards API
-requests to the deployed Express backend in production.
+```text
+App.jsx
+├── AuthProvider (session boot, role normalization, 401 expiry handling)
+├── ToastProvider (accessible live notifications)
+└── Layout (sticky header, mobile menu, copyable Student ID modal)
+    ├── /login, /register → AuthPage
+    ├── /student → StudentDashboard (KPIs, invitations, StudentCourseCard grid, JoinCourseModal)
+    ├── /student/courses/:courseId → StudentCourse (filtered tasks, GroupPanel)
+    ├── /student/assignments/:id → StudentAssignment (details, OneDrive link, ConfirmModal)
+    ├── /admin → AdminDashboard (KPIs, ProfessorCourseCard grid, CourseModal)
+    ├── /admin/courses/:courseId → AdminCourse (join code, Assignments/Students/Groups tabs, AssignmentModal, ConfirmModal)
+    └── /admin/assignments/:id → AdminReport (unfiltered KPIs, coverage vs group slots, status filters)
+```
 
-The backend validates input, authenticates users, enforces role and
-resource permissions and performs database operations through Prisma.
+---
 
-## Project structure
+## Repository Structure
 
 ```text
 AssignFlow/
 ├── backend/
 │   ├── prisma/
 │   │   ├── migrations/
+│   │   │   ├── ...                                    # Round 1 migrations
+│   │   │   └── 20261224193000_round2_courses_groups_ack/
 │   │   ├── schema.prisma
-│   │   └── seed.js
+│   │   └── seed.js                                    # Local-only Round 2 demo seed
 │   ├── scripts/
+│   │   └── test-db.js                                 # Isolated assignflow_test runner
 │   ├── src/
 │   │   ├── config/
+│   │   │   ├── env.js
+│   │   │   └── prisma.js
 │   │   ├── middleware/
+│   │   │   ├── auth.js
+│   │   │   ├── errorHandler.js
+│   │   │   └── rateLimit.js
 │   │   ├── modules/
-│   │   │   ├── auth/
-│   │   │   ├── groups/
-│   │   │   └── assignments/
-│   │   ├── utils/
+│   │   │   ├── auth/          (auth.routes.js, auth.service.js)
+│   │   │   ├── courses/       (course.routes.js, course.service.js, course.validation.js)
+│   │   │   ├── groups/        (group.routes.js, group.service.js)
+│   │   │   └── assignments/   (assignment.routes.js, assignment.service.js, assignment.validation.js, submission.service.js)
+│   │   ├── utils/AppError.js
 │   │   ├── app.js
 │   │   └── server.js
-│   └── tests/
+│   ├── tests/
+│   │   ├── database/          (schema, auth, courses, assignments, groups, submissions .db.js)
+│   │   ├── health.test.js
+│   │   └── rateLimit.test.js
+│   ├── .env.example
+│   ├── Dockerfile
+│   ├── package.json
+│   ├── prisma.config.js
+│   ├── test.env.example
+│   └── vitest.database.config.js
 ├── frontend/
 │   ├── src/
-│   │   ├── api/
-│   │   ├── tests/
-│   │   ├── Admin.jsx
-│   │   ├── Student.jsx
+│   │   ├── api/client.js
+│   │   ├── components/        (AssignmentModal, ConfirmModal, CourseCard, CourseModal, Layout, ui)
+│   │   ├── context/AuthContext.jsx
+│   │   ├── hooks/             (useAction.js, useAsyncData.js)
+│   │   ├── pages/             (AdminCourse, AdminDashboard, AdminReport, AuthPage, StudentAssignment, StudentCourse, StudentDashboard)
+│   │   ├── tests/             (Admin, AdminAssignments, App, Auth, Student, StudentAssignment .test.jsx, setup.js)
+│   │   ├── utils/format.js
 │   │   ├── App.jsx
-│   │   └── ui.jsx
-│   └── vercel.json
-└── compose.yaml
+│   │   ├── index.css
+│   │   └── main.jsx
+│   ├── Dockerfile
+│   ├── index.html
+│   ├── package.json
+│   ├── vercel.json
+│   └── vite.config.js
+├── docs/
+│   └── screenshots/
+├── compose.yaml
+└── README.md
 ```
 
-## Prerequisites
+---
 
-- Node.js 24
-- npm
-- Docker Desktop with Docker Compose
-- Git
-
-## Local setup
-
-Clone the repository.
-
-```bash
-git clone https://github.com/Darshan000234/AssignFlow.git
-cd AssignFlow
-```
-
-Create `backend/.env` using `backend/.env.example`.
-
-PowerShell:
-
-```powershell
-Copy-Item backend/.env.example backend/.env
-```
-
-Generate a local JWT secret.
-
-```bash
-node -e "console.log(require('crypto').randomBytes(64).toString('hex'))"
-```
-
-Configure the environment file.
-
-```env
-DATABASE_URL=postgresql://assignflow:assignflow_local@127.0.0.1:5433/assignflow_dev
-PORT=5000
-NODE_ENV=development
-JWT_SECRET=REPLACE_WITH_GENERATED_SECRET
-DEMO_PASSWORD=REPLACE_WITH_LOCAL_DEMO_PASSWORD
-```
-
-Use a local demonstration password containing 12–72 ASCII characters.
-
-Environment files must remain outside version control.
-
-## Run with Docker Compose
-
-```bash
-docker compose up -d --build --wait
-```
-
-Create the optional local demonstration data.
-
-```bash
-docker compose exec backend npm run db:seed
-```
-
-Open http://localhost:5173.
-
-The API health endpoint is available at
-http://localhost:5000/api/health.
-
-Stop the services.
-
-```bash
-docker compose down
-```
-
-## Run with local Node.js processes
-
-Start PostgreSQL.
-
-```bash
-docker compose up -d --wait db
-```
-
-Start the backend.
-
-```bash
-cd backend
-npm ci
-npm run db:generate
-npm run db:deploy
-npm run db:seed
-npm run dev
-```
-
-Start the frontend in another terminal from the repository root.
-
-```bash
-cd frontend
-npm ci
-npm run dev
-```
-
-## Local demonstration accounts
-
-| Role | Email |
-|---|---|
-| Professor | professor@assignflow.example |
-| Group owner | asha@assignflow.example |
-| Group member | ravi@assignflow.example |
-| Group owner | meera@assignflow.example |
-| Ungrouped student | kabir@assignflow.example |
-
-The local accounts use the DEMO_PASSWORD configured before seeding.
-
-The development seed is restricted to the local development database.
-
-The seed uses placeholder OneDrive URLs. Replace them through the
-professor dashboard to demonstrate external file submission.
-
-## API endpoints
-
-All endpoints use the `/api` prefix.
-
-### Authentication
-
-| Method | Endpoint | Purpose |
-|---|---|---|
-| POST | /auth/register | Register a student |
-| POST | /auth/login | Authenticate and set session cookie |
-| GET | /auth/me | Retrieve the current user |
-| POST | /auth/logout | Clear session cookie |
-
-### Groups and invitations
-
-| Method | Endpoint | Purpose |
-|---|---|---|
-| POST | /groups | Create a group |
-| GET | /groups/me | Retrieve current group |
-| POST | /groups/:id/invitations | Invite a student |
-| GET | /invitations | Retrieve pending invitations |
-| PATCH | /invitations/:id | Accept or decline an invitation |
-| GET | /groups/me/progress | Retrieve group completion |
-
-### Assignments
-
-| Method | Endpoint | Purpose |
-|---|---|---|
-| GET | /assignments | List accessible assignments |
-| GET | /assignments/:id | Retrieve an assignment |
-| PUT | /assignments/:id/confirmation | Confirm submission |
-
-### Professor endpoints
-
-| Method | Endpoint | Purpose |
-|---|---|---|
-| GET | /admin/groups | Retrieve available groups |
-| POST | /admin/assignments | Create an assignment |
-| PATCH | /admin/assignments/:id | Edit an assignment |
-| GET | /admin/assignments/:id/report | Retrieve submission analytics |
-
-### System
-
-| Method | Endpoint | Purpose |
-|---|---|---|
-| GET | /health | Verify API and database availability |
-
-## Example request bodies
-
-### Create a group
-
-```json
-{
-  "name": "Alpha"
-}
-```
-
-### Invite a student
-
-```json
-{
-  "email": "ravi@assignflow.example"
-}
-```
-
-### Accept an invitation
-
-```json
-{
-  "action": "ACCEPT"
-}
-```
-
-### Create an assignment
-
-```json
-{
-  "title": "Database Design",
-  "description": "Prepare an ER diagram.",
-  "dueAt": "2030-12-30T12:00:00.000Z",
-  "oneDriveUrl": "https://1drv.ms/f/example",
-  "audience": "ALL",
-  "groupIds": []
-}
-```
-
-Replace the example OneDrive URL with a working sharing link.
-
-For selected groups, use the GROUPS audience and provide group UUIDs
-in groupIds.
-
-### Confirm a submission
-
-```json
-{
-  "confirmed": true
-}
-```
-
-## Database design
+## Database Schema & Relationships
 
 ```mermaid
 erDiagram
-    USER ||--o| STUDY_GROUP : creates
-    USER ||--o| MEMBERSHIP : holds
+    USER ||--o{ COURSE : teaches
+    USER ||--o{ ENROLLMENT : enrolls
+    COURSE ||--o{ ENROLLMENT : has
+    ENROLLMENT ||--o| STUDY_GROUP : leads
+    COURSE ||--o{ STUDY_GROUP : scopes
+    ENROLLMENT ||--o| MEMBERSHIP : holds
     STUDY_GROUP ||--|{ MEMBERSHIP : contains
-    USER ||--o{ INVITATION : receives
     STUDY_GROUP ||--o{ INVITATION : sends
+    USER ||--o{ INVITATION : receives
+    COURSE ||--o{ ASSIGNMENT : owns
     USER ||--o{ ASSIGNMENT : publishes
     ASSIGNMENT ||--o{ ASSIGNMENT_GROUP : targets
     STUDY_GROUP ||--o{ ASSIGNMENT_GROUP : receives
     ASSIGNMENT ||--o{ CONFIRMATION : records
     USER ||--o{ CONFIRMATION : submits
+    ASSIGNMENT ||--o{ GROUP_ACKNOWLEDGMENT : tracks
+    STUDY_GROUP ||--o{ GROUP_ACKNOWLEDGMENT : submits
+    USER ||--o{ GROUP_ACKNOWLEDGMENT : acknowledges
 
     USER {
         uuid id PK
         string name
         string email UK
         string passwordHash
-        enum role
+        enum role "STUDENT | ADMIN"
     }
-
+    COURSE {
+        uuid id PK
+        string code UK
+        string title
+        string description
+        string joinCode UK
+        uuid professorId FK
+    }
+    ENROLLMENT {
+        uuid courseId PK
+        uuid studentId PK
+        datetime enrolledAt
+    }
     STUDY_GROUP {
         uuid id PK
+        uuid courseId FK
         string name
         uuid creatorId FK
     }
-
     MEMBERSHIP {
+        uuid courseId PK
         uuid studentId PK
         uuid groupId FK
         datetime joinedAt
     }
-
     INVITATION {
         uuid id PK
-        uuid studentId FK
         uuid groupId FK
-        enum status
+        uuid studentId FK
+        enum status "PENDING | ACCEPTED | DECLINED | CANCELLED"
     }
-
     ASSIGNMENT {
         uuid id PK
+        uuid courseId FK
         uuid professorId FK
         string title
         string description
         datetime dueAt
         string oneDriveUrl
-        enum audience
+        enum audience "ALL | GROUPS"
+        enum submissionType "INDIVIDUAL | GROUP"
     }
-
     ASSIGNMENT_GROUP {
         uuid assignmentId PK
         uuid groupId PK
     }
-
     CONFIRMATION {
         uuid assignmentId PK
         uuid studentId PK
         datetime confirmedAt
     }
+    GROUP_ACKNOWLEDGMENT {
+        uuid assignmentId PK
+        uuid groupId PK
+        uuid acknowledgedById FK
+        datetime confirmedAt
+    }
 ```
 
-### Database constraints
+### Key Constraints
+- **Per-course group limit:** `Membership` uses composite PK `(courseId, studentId)` and composite FKs to `Enrollment(courseId, studentId)` and `StudyGroup(id, courseId)` — allowing a student to join different groups in different courses while preventing cross-course or multi-group membership at the database level.
+- **Enrolled leader:** `StudyGroup` enforces `@@unique([courseId, creatorId])` and a composite FK to `Enrollment`.
+- **Single acknowledgment source:** `GroupAcknowledgment` uses composite PK `(assignmentId, groupId)`, and `Confirmation` uses `(assignmentId, studentId)`.
+- **Safe Round 1 migration:** `20261224193000_round2_courses_groups_ack` preserves legacy data by backfilling per-professor `LEGACY-R1*` courses, enrolling existing students, and attaching existing groups without destructive drops.
 
-- Email addresses are unique.
-- A student can belong to one group at a time.
-- A student can create one group.
-- Each group and student pair has one invitation record.
-- Each assignment and group pair has one targeting record.
-- Each student can confirm an assignment once.
+---
 
-## Key design decisions
+## Important Engineering Decisions
 
-### Authentication and authorization
+1. **Internal `Role.ADMIN` mapped to UI `"Professor"`:** Existing `Role.ADMIN` enum values, `/api/admin/*` routes, and `/admin` paths were intentionally preserved to avoid a risky enum/route migration during Round 2. Auth endpoints return `roleLabel: "Professor"` and `redirectTo: "/admin"`, and every professor endpoint enforces `professorId === req.user.id` ownership checks (foreign access returns `404`).
+2. **Authentication & Origin Security:** Passwords use bcrypt (cost 12) with a precomputed dummy hash comparison for unknown emails. JWTs (`HS256`, `issuer`, `audience`, 30-minute expiry) sit in `HttpOnly`, `SameSite=Lax`, `Secure` (in production) cookies scoped to `/api`. The backend reloads the user's current role from PostgreSQL on every request and checks exact `Origin` matching on state-changing requests.
+3. **Concurrency & Guarded Deletion:** Group creation and invitation acceptance lock the student row (`FOR UPDATE`). Assignment deletion (`deleteAssignment`) and submission/acknowledgment (`confirmSubmission`) share a single assignment-level row lock (`lockAssignment` `FOR UPDATE`), eliminating delete-vs-submit/ack races so submitted student work cannot be silently removed (`409 ASSIGNMENT_HAS_ACTIVITY`).
+4. **Idempotency & Analytics Consistency:** Both individual confirmations and group acknowledgments use `createMany({ skipDuplicates: true })` to preserve the original timestamp and actor under concurrent clicks or retries. Course analytics and report views run inside `RepeatableRead` transactions and compute counts from a single timestamp (`now`).
+5. **Cold-Start Resilience:** `backend/src/config/prisma.js` uses `connectionTimeoutMillis: 10000` (with `statement_timeout: 3000`) to tolerate serverless database wake-ups while keeping query execution bounded. The frontend Axios client uses a 90s timeout in production with a cold-start boot screen.
+6. **Lightweight Rate Limiting:** Zero-dependency fixed-window in-memory limiting protects `/api/auth/register` (15/hr) and `/api/auth/login` (20/15m), bypassed when `NODE_ENV=test`, with `trust proxy: 1` enabled in production.
 
-Passwords are hashed using bcrypt.
+---
 
-JWT sessions are stored in HTTP-only cookies. Production cookies use
-the Secure flag.
+## Local Setup
 
-The backend loads the authenticated user's current role and enforces
-authorization before accessing protected resources.
+### Prerequisites
+- Node.js 24.x and npm
+- Docker Desktop (with Docker Compose)
+- Git
 
-Public registration creates student accounts only.
+### 1. Clone and Configure Environment
 
-### Group membership consistency
+```powershell
+git clone https://github.com/Darshan000234/AssignFlow.git
+cd AssignFlow
+Copy-Item backend\.env.example backend\.env
+node -e "console.log(require('crypto').randomBytes(64).toString('hex'))"
+```
 
-Group creation and invitation acceptance use database transactions
-and student-level row locking to coordinate concurrent membership
-operations.
+Update `backend\.env` with placeholders replaced locally (never commit `.env`):
 
-Database uniqueness constraints provide additional protection.
+```env
+DATABASE_URL=postgresql://assignflow:assignflow_local@127.0.0.1:5433/assignflow_dev
+PORT=5000
+NODE_ENV=development
+JWT_SECRET=<generated-64-byte-hex-secret>
+DEMO_PASSWORD=<local-demo-password-12-to-72-ascii-chars>
+```
 
-### Assignment visibility
+### 2. Start PostgreSQL & Run Services
 
-Assignments can target all students or selected groups.
+**Option A — Full stack with Docker Compose:**
+```powershell
+docker compose up -d --build --wait
+docker compose exec backend npm run db:seed
+```
 
-Student access is determined by the backend using the assignment
-audience and current group membership.
+**Option B — Local Node processes + Docker PostgreSQL:**
+```powershell
+docker compose up -d --wait db
 
-Professors manage their own assignments.
+# Terminal 1 — Backend
+cd backend
+npm ci
+npm run db:generate
+npm run db:deploy
+npm run db:seed
+npm run dev
 
-### Submission confirmation
+# Terminal 2 — Frontend
+cd frontend
+npm ci
+npm run dev
+```
 
-Students upload their work externally through OneDrive.
+- Frontend: http://localhost:5173
+- Backend health: http://localhost:5000/api/health
 
-The application records confirmation after a two-step user interaction.
+`backend/prisma/seed.js` strictly refuses to run unless `NODE_ENV=development` and `DATABASE_URL` points to a local `assignflow_dev` database. It creates 2 professors, 5 students, 3 courses (`CS301`, `CS302`, `CS303`), 9 enrollments, 3 per-course groups, 5 invitations, 7 `[DEMO]` assignments (using clearly labeled placeholder URLs), 4 confirmations, and 2 group acknowledgments (including a late-joiner scenario).
 
-A composite primary key prevents duplicate confirmation records.
+### Local Seeded Accounts (use your configured `DEMO_PASSWORD`)
 
-Repeated confirmation requests preserve the original confirmation
-timestamp.
+| Role | Email | Key Demo State |
+|---|---|---|
+| Professor | `professor@assignflow.example` | Owns `CS301` & `CS302` |
+| Professor | `nair@assignflow.example` | Owns `CS303` (cross-professor isolation) |
+| Student | `asha@assignflow.example` | Leader in `CS301` (`Schema Builders`), member in `CS302` (`Frontend Crew`), ungrouped in `CS303` |
+| Student | `ravi@assignflow.example` | Member in `CS301`, leader in `CS302` |
+| Student | `meera@assignflow.example` | Leader in `CS301` (`Query Ninjas`), pending invite in `CS302` |
+| Student | `kabir@assignflow.example` | Enrolled in `CS301` only, ungrouped with pending invite to `Query Ninjas` |
+| Student | `neha@assignflow.example` | Enrolled in `CS301`, joined `Schema Builders` after Asha's acknowledgment (late joiner) |
 
-### Analytics
+---
 
-Reports start from eligible students so that students who have not
-confirmed their submissions are included.
+## API Overview
 
-Student statuses include pending, confirmed, overdue and late.
+All routes are prefixed with `/api`. Mutating requests require a trusted `Origin` header.
 
-Group statuses include pending, partial and complete.
+| Group | Method | Endpoint | Access | Purpose |
+|---|---|---|---|---|
+| **Auth** | `POST` | `/auth/register` | Public (rate-limited) | Register student & set session cookie |
+| | `POST` | `/auth/login` | Public (rate-limited) | Authenticate & return `roleLabel`/`redirectTo` |
+| | `GET` | `/auth/me` | Authenticated | Current user session & live role |
+| | `POST` | `/auth/logout` | Authenticated | Clear session cookie |
+| **Courses** | `GET` / `POST` | `/admin/courses` | Professor | List own courses with analytics / create course |
+| | `GET` / `PATCH` | `/admin/courses/:courseId` | Professor (owner) | Course details, students, groups, assignments / edit |
+| | `POST` | `/admin/courses/:courseId/enrollments` | Professor (owner) | Enroll existing student by email |
+| | `POST` | `/admin/courses/:courseId/join-code` | Professor (owner) | Rotate course join code |
+| | `GET` | `/courses` | Student | List enrolled courses with progress |
+| | `POST` | `/courses/join` | Student | Self-enroll using join code |
+| | `GET` | `/courses/:courseId` | Student (enrolled) | Course assignments & current group |
+| **Groups** | `POST` | `/courses/:courseId/groups` | Student (enrolled) | Create per-course group (creator = leader) |
+| | `GET` | `/courses/:courseId/groups/me` | Student (enrolled) | Retrieve current group in course |
+| | `GET` | `/courses/:courseId/groups/me/progress` | Student (enrolled) | Course-scoped group completion summary |
+| | `POST` | `/groups/:id/invitations` | Group leader | Invite enrolled classmate by email or Student ID |
+| | `GET` | `/invitations` | Student | List pending invitations across courses |
+| | `PATCH` | `/invitations/:id` | Recipient student | `ACCEPT` or `DECLINE` invitation |
+| **Assignments** | `GET` | `/admin/groups` | Professor | List groups across owned courses |
+| | `GET` | `/admin/courses/:courseId/groups` | Professor (owner) | List groups in a specific course |
+| | `POST` | `/admin/assignments` | Professor (owner) | Create assignment (`GROUP` requires `GROUPS`) |
+| | `PATCH` | `/admin/assignments/:id` | Professor (owner) | Edit title, description, deadline, or OneDrive URL |
+| | `DELETE` | `/admin/assignments/:id` | Professor (owner) | Delete only when zero activity (`409` otherwise) |
+| | `GET` | `/admin/assignments/:id/report?status=` | Professor (owner) | Filtered report with unfiltered summary KPIs |
+| | `GET` | `/assignments` | Auth (`?courseId=`) | List accessible assignments |
+| | `GET` | `/assignments/:id` | Auth | Assignment details & submission/group state |
+| | `PUT` | `/assignments/:id/confirmation` | Student | Confirm individual or leader-acknowledge group |
+| **System** | `GET` | `/health` | Public | API and PostgreSQL connectivity check |
 
-A group is complete when every eligible member has confirmed.
-
-Late confirmations count toward completion and remain identifiable.
-
-### Assignment editing
-
-The frontend sends only modified fields when editing assignments.
-
-The audience remains fixed after publication to preserve the chosen
-assignment distribution.
+---
 
 ## Testing
 
-Run backend tests.
-
-```bash
+### Backend (from the repository root)
+```powershell
 cd backend
 npm ci
 npm run db:generate
 npm test
 npm run test:db
 ```
+Database integration tests automatically create and target an isolated local database named `assignflow_test` (never `assignflow_dev` or production).
 
-Database integration tests use a dedicated local PostgreSQL database
-named assignflow_test.
-
-Run frontend tests and production build.
-
-```bash
+### Frontend (from the repository root)
+```powershell
 cd frontend
 npm ci
 npm test
 npm run build
 ```
 
-### Test coverage
+### Verified Coverage (83 Automated Tests + 9 Live E2E Scenarios)
 
-| Suite | Tests |
-|---|---:|
-| Backend health and error handling | 4 |
-| Database integration | 38 |
-| Frontend behaviour | 5 |
-| Total | 47 |
+| Suite | Tests | Scope |
+|---|---:|---|
+| Backend unit (`health.test.js`, `rateLimit.test.js`) | 6 | Health check safety, 404/JSON errors, rate-limit window/429 |
+| Backend DB integration (`tests/database/*.db.js`) | 55 | Schema constraints, auth/auto-login, courses/analytics, CRUD/ownership, per-course groups/races, leader-only ack, late joiners, delete-vs-ack races, status filtering |
+| Frontend Vitest (`src/tests/*.test.jsx`) | 22 | Auth validation & redirect, student dashboard/join, professor dashboard/course CRUD, `ConfirmModal`, leader/non-leader assignment states, overdue edit, report filter invariance |
+| **Total automated tests** | **83** | **All passing, 0 skipped** |
 
-Tests cover authentication, authorization, database constraints,
-group membership, assignment visibility, submission confirmations,
-concurrent operations and frontend behaviour.
+An isolated live E2E walkthrough (`E2E401`) also verified registration/auto-login/RBAC, course edit & join-code rotation, email enrollment & cross-professor `404` isolation, invite decline/re-invite/accept, CRUD & guarded delete, individual confirm, leader-only group ack reflection, late-joiner warning, and refresh persistence (`9/9` passed).
 
-## Deployment
+---
 
-### Frontend
+## Deployment Architecture
 
-The React application is deployed on Vercel.
+- **Frontend (Vercel):** Serves the Vite production build (`dist/`) and rewrites `/api/:path*` to the Render backend (`frontend/vercel.json`) so browser requests stay same-origin for cookie handling.
+- **Backend (Render Docker):** Builds `backend/Dockerfile` (`node:24-bookworm`), generates the Prisma client, verifies/applies pending migrations (`npm run db:deploy`), and starts Express (`src/server.js`).
+- **Database (Neon PostgreSQL):** Pooled connection (`DATABASE_URL`) serves runtime traffic; direct connection (`DATABASE_URL_UNPOOLED`) is selected by `prisma.config.js` when `NODE_ENV=production` for migrations.
 
-Vercel forwards `/api` requests to the Render backend and serves
-the React entry page for client-side routes.
+| Variable | Service | Purpose |
+|---|---|---|
+| `NODE_ENV` | Render | Set to `production` |
+| `DATABASE_URL` | Render | Neon pooled PostgreSQL connection string |
+| `DATABASE_URL_UNPOOLED` | Render | Neon direct connection string (used by `npm run db:deploy`) |
+| `JWT_SECRET` | Render | Random 32+ character secret for signing session tokens |
+| `APP_ORIGIN` | Render | Exact HTTPS Vercel origin (e.g., `https://assign-flow-nine.vercel.app`) |
+| `PORT` | Render | Provided by platform (defaults to `5000`) |
 
-### Backend
+---
 
-The Express API runs on Render using Docker.
+## Known Limitations & Deferred Work
 
-The container applies pending Prisma migrations before starting
-the server.
-
-### Database
-
-Neon PostgreSQL stores production data.
-
-Application queries use a pooled database connection. Prisma
-migrations use a direct connection.
-
-### Production environment variables
-
-| Variable | Purpose |
-|---|---|
-| NODE_ENV | Production runtime configuration |
-| DATABASE_URL | Pooled database connection |
-| DATABASE_URL_UNPOOLED | Direct migration connection |
-| JWT_SECRET | Session signing secret |
-| APP_ORIGIN | Allowed frontend origin |
-
-Production credentials are configured through the hosting platform.
-
-## Limitations
-
-- OneDrive uploads are performed externally.
-- The application records student confirmations without verifying
-  the uploaded files through Microsoft's APIs.
-- Group analytics reflect current group membership.
-- Dashboard data updates after actions, refreshes and navigation.
-- Free hosting services may experience cold starts.
+- **External file upload:** Deliverables are uploaded directly to OneDrive/SharePoint; AssignFlow records student confirmations and leader acknowledgments without verifying uploaded files via Microsoft Graph APIs.
+- **Demo resource links:** Seeded `[DEMO]` records use clearly labeled OneDrive placeholder URLs (`https://onedrive.live.com/?cid=demo-placeholder`).
+- **In-memory rate limiting:** Designed for a single backend instance; counters reset on restarts/cold starts and are not shared across multiple replicas. A shared store such as Redis would be needed for distributed rate limiting.
+- **Group lifecycle features deferred:** Member removal, leaving a group, ownership transfer, and outgoing invitation cancellation were intentionally deferred to keep scope focused.
+- **Query optimization note:** `listStudentCourses` currently fetches assignments per enrolled course inside a loop (fast for typical student course loads; batching via `courseId IN (...)` would be the next step at larger scale).
+- **Free-tier cold starts:** Render and Neon free tiers may pause after inactivity and take several seconds to wake on the first request.
 
 ## Author
 
