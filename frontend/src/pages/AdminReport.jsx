@@ -125,6 +125,7 @@ export function AdminReport() {
   }
 
   const { assignment, summary: s, groups, ungrouped, matchedStudents } = data;
+  const resultsMatch = data.filter === filter;
   const isGroup = assignment.submissionType === "GROUP";
 
   const filterOptions = [
@@ -337,7 +338,7 @@ export function AdminReport() {
           })}
         </div>
 
-        {filter !== "ALL" && (
+        {resultsMatch && filter !== "ALL" && (
           <p className="text-xs text-muted tabular-nums">
             Showing{" "}
             <span className="font-semibold text-ink">{matchedStudents}</span>{" "}
@@ -348,7 +349,17 @@ export function AdminReport() {
       </div>
 
       {/* Filtered results */}
-      {matchedStudents === 0 ? (
+      {!resultsMatch ? (
+        error ? (
+          <Button variant="secondary" size="sm" onClick={reload}>
+            Retry {activeFilterLabel} results
+          </Button>
+        ) : (
+          <p role="status" className="text-sm text-muted">
+            Loading {activeFilterLabel} results…
+          </p>
+        )
+      ) : matchedStudents === 0 ? (
         <EmptyState
           icon={Users}
           title={
@@ -428,22 +439,23 @@ export function AdminReport() {
                   <StatusBadge value={groupBadgeValue} />
                 </div>
 
-              <ProgressBar
-                value={group.percent}
-                label={`${group.name} completion`}
-                tone={
-                  group.acknowledgmentStatus === "LATE"
-                    ? "warning"
-                    : group.status === "COMPLETE"
-                      ? "success"
-                      : "brand"
-                }
-              />
+                <ProgressBar
+                  value={group.percent}
+                  label={`${group.name} completion`}
+                  tone={
+                    group.acknowledgmentStatus === "LATE"
+                      ? "warning"
+                      : group.status === "COMPLETE"
+                        ? "success"
+                        : "brand"
+                  }
+                />
 
-              <div className="border-t border-slate-100">
-                <StudentRoster students={group.students} />
-              </div>
-            </Card>);
+                <div className="border-t border-slate-100">
+                  <StudentRoster students={group.students} />
+                </div>
+              </Card>
+            );
           })}
 
           {ungrouped.length > 0 && (

@@ -26,25 +26,60 @@ export function formatShortDate(iso) {
 
 export function formatRelativeDeadline(iso, isCompleted = false) {
   if (!iso) return "";
-  const target = new Date(iso).getTime();
-  const diffMs = target - Date.now();
-  const absHours = Math.round(Math.abs(diffMs) / 3_600_000);
-  const absDays = Math.round(Math.abs(diffMs) / 86_400_000);
+
+  const now = new Date();
+  const target = new Date(iso);
+  const diffMs = target.getTime() - now.getTime();
+
+  if (!Number.isFinite(diffMs)) return "";
 
   if (isCompleted) {
-    return diffMs < 0 ? "Deadline passed" : `Due ${formatShortDate(iso)}`;
+    return diffMs < 0
+      ? "Deadline passed"
+      : `Due ${formatShortDate(iso)}`;
   }
 
-  if (diffMs < 0) {
-    if (absHours < 1) return "Overdue just now";
-    if (absHours < 24) return `Overdue by ${absHours}h`;
-    return `Overdue by ${absDays}d`;
+  if (diffMs === 0) return "Due now";
+
+  const overdue = diffMs < 0;
+  const prefix = overdue ? "Overdue by" : "Due in";
+  const elapsed = Math.abs(diffMs);
+
+  if (elapsed < 60_000) {
+    return overdue
+      ? "Overdue by under 1 min"
+      : "Due in under 1 min";
   }
 
-  if (absHours < 1) return "Due in under 1 hour";
-  if (absHours < 24) return `Due in ${absHours}h`;
-  if (absDays === 1) return "Due tomorrow";
-  return `Due in ${absDays} days`;
+  const minutes = Math.floor(elapsed / 60_000);
+  const hours = Math.floor(minutes / 60);
+
+  if (hours === 0) {
+    return `${prefix} ${minutes} min`;
+  }
+
+  // Check whether the deadline falls on tomorrow's calendar date.
+  if (!overdue && hours >= 24) {
+    const tomorrow = new Date(now);
+    tomorrow.setDate(now.getDate() + 1);
+
+    if (target.toDateString() === tomorrow.toDateString()) {
+      return "Due tomorrow";
+    }
+  }
+
+  if (hours < 48) {
+    const remainder = minutes % 60;
+
+    return `${prefix} ${hours}h` +
+      (remainder ? ` ${remainder}m` : "");
+  }
+
+  const days = Math.floor(hours / 24);
+  const extraHours = hours % 24;
+
+  return `${prefix} ${days} days` +
+    (extraHours ? ` ${extraHours}h` : "");
 }
 
 export function toLocalDateTimeInput(iso) {
